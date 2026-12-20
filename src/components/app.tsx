@@ -870,11 +870,11 @@ export function DishCard({
             )}
           </span>
         </div>
-        {dish.options && (
+        {dish.options && (!availability.regular || availability.preorder) && (
           <span
             className={`status ${availability.preorder ? "preorder-tag" : ""}`}
           >
-            {availability.label}
+            {availability.regular ? "Có nhận đặt trước" : availability.label}
           </span>
         )}
         {dish.options && dish.options.length > 1 && (
