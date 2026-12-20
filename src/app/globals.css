@@ -65,7 +65,7 @@
   font-weight: 400;
 }
 .admin-meal-setting-row input,
-.admin-meal-setting-row select {
+.admin-meal-setting-row :is(select, .ui-select) {
   min-width: 0;
   width: 100%;
   border: 1px solid var(--line);
@@ -392,7 +392,7 @@
     grid-column: 1/-1;
   }
   .admin-meal-setting-row input,
-  .admin-meal-setting-row select {
+  .admin-meal-setting-row :is(select, .ui-select) {
     font-size: 16px;
   }
   .home-popup-content {
@@ -445,14 +445,14 @@ body {
 }
 button,
 input,
-select,
+:is(select, .ui-select),
 textarea {
   font: inherit;
 }
 button,
 a,
 input,
-select,
+:is(select, .ui-select),
 textarea {
   -webkit-tap-highlight-color: transparent;
 }
@@ -461,7 +461,7 @@ a,
 summary,
 label,
 input,
-select,
+:is(select, .ui-select),
 textarea {
   touch-action: manipulation;
 }
@@ -486,7 +486,7 @@ a:focus-visible {
 }
 input:focus,
 textarea:focus,
-select:focus {
+:is(select, .ui-select):focus {
   outline: 0;
   border-color: var(--green);
   box-shadow: 0 0 0 3px #206b5010;
@@ -531,7 +531,7 @@ button {
   background: none;
 }
 input,
-select,
+:is(select, .ui-select),
 textarea {
   border: 1px solid var(--line);
   border-radius: 9px;
@@ -549,7 +549,7 @@ textarea::placeholder {
   color: #9ba29b;
   font-weight: 300;
 }
-select {
+:is(select, .ui-select) {
   min-height: 45px;
 }
 hr {
@@ -1726,11 +1726,11 @@ hr {
   color: var(--muted);
   font-size: 11px;
 }
-.filter-row select {
+.filter-row :is(select, .ui-select) {
   width: 190px;
   font-size: 12px;
 }
-.filter-row > span {
+.filter-row > span:not(.ui-select) {
   margin-left: auto;
 }
 .list-end {
@@ -1840,7 +1840,7 @@ hr {
 }
 .field input,
 .field textarea,
-.field select {
+.field :is(select, .ui-select) {
   font-size: 12px;
 }
 .file-picker {
@@ -2417,7 +2417,7 @@ hr {
   font-size: 12px;
   color: var(--muted);
 }
-.chef-reviews-heading select {
+.chef-reviews-heading :is(select, .ui-select) {
   width: auto;
   padding: 8px 10px;
   font-size: 12px;
@@ -4363,8 +4363,8 @@ hr {
   min-width: 0;
 }
 .analytics-filters input,
-.analytics-filters select,
-.analytics-block select {
+.analytics-filters :is(select, .ui-select),
+.analytics-block :is(select, .ui-select) {
   font-size: 13px;
   min-width: 0;
   max-width: 100%;
@@ -4416,7 +4416,7 @@ hr {
   gap: 4px;
   font-size: 12px;
 }
-.analytics-block-heading select {
+.analytics-block-heading :is(select, .ui-select) {
   width: auto;
   max-width: 260px;
   padding: 7px 10px;
@@ -4959,7 +4959,7 @@ hr {
   .analytics-inline-controls {
     width: 100%;
   }
-  .analytics-inline-controls select {
+  .analytics-inline-controls :is(select, .ui-select) {
     width: 100%;
     max-width: 100%;
   }
@@ -5504,7 +5504,7 @@ hr {
     font-size: 9px;
     flex-wrap: wrap;
   }
-  .filter-row select {
+  .filter-row :is(select, .ui-select) {
     flex: 1;
     width: auto;
     min-width: 125px;
@@ -5607,7 +5607,7 @@ hr {
   }
   .field input,
   .field textarea,
-  .field select {
+  .field :is(select, .ui-select) {
     font-size: 12px;
     min-height: 45px;
   }
@@ -6018,7 +6018,7 @@ hr {
   }
   .field input,
   .field textarea,
-  .field select {
+  .field :is(select, .ui-select) {
     font-size: 14px;
   }
   .button {
@@ -6231,7 +6231,7 @@ hr {
   margin: 0;
   flex: 1 1 180px;
 }
-.users-list-filters select {
+.users-list-filters :is(select, .ui-select) {
   width: 100%;
   max-width: none;
 }
@@ -7116,13 +7116,211 @@ hr {
   color: #206b50;
 }
 /* iOS focuses fields smaller than 16px by zooming. */
+.ui-select {
+  position: relative;
+  display: inline-flex;
+  align-items: stretch;
+  min-width: 0;
+  text-align: left;
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+.ui-select > .ui-select-native {
+  display: none !important;
+}
+.ui-select:focus-within {
+  border-color: var(--green);
+  box-shadow: 0 0 0 3px #206b5014;
+}
+.ui-select:has(> .ui-select-native:disabled),
+.ui-select[data-disabled="true"] {
+  background: #f5f6f3;
+  color: var(--muted);
+}
+.ui-select-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  text-align: left;
+  font: inherit;
+  color: var(--text);
+  cursor: pointer;
+}
+.ui-select-trigger > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ui-select-trigger > svg {
+  color: var(--muted);
+  transition: transform 150ms ease;
+}
+.ui-select-trigger[aria-expanded="true"] > svg {
+  transform: rotate(180deg);
+  color: var(--green);
+}
+.ui-select-trigger:focus-visible {
+  outline: none;
+}
+.ui-select-dialog {
+  position: fixed;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--white);
+  color: var(--text);
+  box-shadow: 0 12px 48px #25362d24;
+  max-width: calc(100vw - 24px);
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 400;
+}
+.ui-select-dialog[open] {
+  display: flex;
+  flex-direction: column;
+  animation: select-appear 150ms ease-out;
+}
+.ui-select-dialog::backdrop {
+  background: #1b30251a;
+}
+.ui-select-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-shrink: 0;
+  gap: 12px;
+  padding: 12px 12px 10px 16px;
+  border-bottom: 1px solid var(--line);
+}
+.ui-select-heading h2 {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  font-weight: 500;
+}
+.ui-select-close {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  color: var(--muted);
+  background: var(--bg);
+  cursor: pointer;
+}
+.ui-select-search {
+  position: relative;
+  margin: 10px 12px 4px;
+  flex-shrink: 0;
+}
+.ui-select-search > svg {
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--muted);
+  pointer-events: none;
+}
+.ui-select-search > input {
+  padding: 10px 12px 10px 36px;
+  min-height: 44px;
+  font-size: 16px;
+  background: var(--bg);
+}
+.ui-select-options {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  min-height: 0;
+  padding: 6px;
+  scrollbar-width: thin;
+  scrollbar-color: #c7d7cd transparent;
+}
+.ui-select-options:focus {
+  outline: none;
+}
+.ui-select-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  text-align: left;
+  font: inherit;
+  line-height: 1.5;
+  color: var(--text);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.ui-select-option small {
+  display: block;
+  font-size: 10px;
+  color: var(--muted);
+}
+.ui-select-option[aria-selected="true"] {
+  background: var(--mint);
+  color: var(--green);
+}
+.ui-select-option[data-active="true"]:not(:disabled) {
+  box-shadow: inset 0 0 0 1px #b4d1c0;
+  background: #f1f6f2;
+}
+.ui-select-option > svg {
+  color: var(--green);
+}
+.ui-select-empty {
+  margin: 0;
+  padding: 24px 12px;
+  color: var(--muted);
+  text-align: center;
+}
+@keyframes select-appear {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@media (max-width: 600px) {
+  .ui-select-dialog {
+    inset: auto 0 0 !important;
+    width: 100% !important;
+    max-width: 100%;
+    border-radius: 18px 18px 0 0;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    font-size: 14px;
+  }
+  .ui-select-dialog::backdrop {
+    background: #1b30254d;
+  }
+  .ui-select-heading {
+    padding: 14px 16px;
+  }
+  .ui-select-heading h2 {
+    font-size: 14px;
+  }
+  .ui-select-close {
+    width: 36px;
+    height: 36px;
+  }
+  .ui-select-option {
+    min-height: 48px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ui-select-dialog[open] { animation: none; }
+  .ui-select, .ui-select-trigger > svg { transition: none; }
+}
 @media (max-width: 1024px), (pointer: coarse) {
   input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not(
       [type="hidden"]
     ):not([type="file"]):not([type="button"]):not([type="submit"]):not(
       [type="reset"]
     ):not([type="image"]),
-  select,
+  :is(select, .ui-select),
   textarea,
   [contenteditable="true"] {
     font-size: 16px !important;

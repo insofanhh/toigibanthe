@@ -1,4 +1,5 @@
 "use client";
+import { AppSelect } from "./app-select";
 import { AnimatedValue } from "./animated-value";
 import {
   useEffect,
@@ -382,7 +383,7 @@ function Performance({
         caption="Ngày có thực đơn phản ánh lịch đã tạo; thời gian nhận đơn tính từ xác nhận thanh toán."
         action={
           <div className="analytics-inline-controls">
-            <select
+            <AppSelect
               aria-label="Nhóm chef"
               value={chefMode}
               onChange={(e) => setChefMode(e.target.value)}
@@ -393,8 +394,8 @@ function Performance({
               </option>
               <option value="attention">Có hủy hoặc đối soát</option>
               <option value="inactive">Chưa tạo thực đơn trong 7 ngày</option>
-            </select>
-            <select
+            </AppSelect>
+            <AppSelect
               aria-label="Sắp xếp chef"
               value={sort}
               onChange={(e) => setSort(e.target.value)}
@@ -402,7 +403,7 @@ function Performance({
               <option value="gmv">Doanh số cao nhất</option>
               <option value="completed">Nhiều đơn hoàn thành</option>
               <option value="requests">Nhiều đối soát</option>
-            </select>
+            </AppSelect>
           </div>
         }
       >
@@ -1066,7 +1067,7 @@ export function AdminOverview({
           />
         </Field>
         <Field label="Khu vực giao">
-          <select
+          <AppSelect
             value={draft.region}
             onChange={(e) => setDraft({ ...draft, region: e.target.value })}
           >
@@ -1076,10 +1077,10 @@ export function AdminOverview({
                 {r.label}
               </option>
             ))}
-          </select>
+          </AppSelect>
         </Field>
         <Field label="Bữa ăn">
-          <select
+          <AppSelect
             value={draft.meal}
             onChange={(e) => setDraft({ ...draft, meal: e.target.value })}
           >
@@ -1089,7 +1090,7 @@ export function AdminOverview({
                 {name}
               </option>
             ))}
-          </select>
+          </AppSelect>
         </Field>
         <Button type="submit">Áp dụng</Button>
       </form>
@@ -1376,7 +1377,7 @@ export function AdminOverview({
           title="Xu hướng hoạt động"
           caption="Đơn tạo và hoàn thành dùng mốc thời gian riêng; khách có thể xuất hiện ở cả hai nhóm trong ngày."
           action={
-            <select
+            <AppSelect
               aria-label="Loại biểu đồ"
               value={chart}
               onChange={(e) => setChart(e.target.value as typeof chart)}
@@ -1384,7 +1385,7 @@ export function AdminOverview({
               <option value="orders">Số đơn</option>
               <option value="gmv">Doanh số món</option>
               <option value="customers">Khách hàng</option>
-            </select>
+            </AppSelect>
           }
         >
           {!trends.data ? (
@@ -2316,13 +2317,13 @@ export function AdminOverview({
                   {modal === "goal" ? (
                     <>
                       <Field label="Chỉ số">
-                        <select name="metric">
+                        <AppSelect name="metric">
                           {Object.entries(GOAL_METRICS).map(([key, label]) => (
                             <option key={key} value={key}>
                               {label}
                             </option>
                           ))}
-                        </select>
+                        </AppSelect>
                       </Field>
                       <div className="form-row">
                         <Field label="Mốc ban đầu">
@@ -2371,11 +2372,11 @@ export function AdminOverview({
                   ) : (
                     <>
                       <Field label="Loại chi phí">
-                        <select name="kind">
+                        <AppSelect name="kind">
                           <option value="marketing">Marketing</option>
                           <option value="platform">Vận hành nền tảng</option>
                           <option value="promotion">Khuyến mãi nền tảng</option>
-                        </select>
+                        </AppSelect>
                       </Field>
                       <div className="form-row">
                         <Field label="Số tiền (đ)">
@@ -2407,24 +2408,24 @@ export function AdminOverview({
                     </>
                   )}
                   <Field label="Phạm vi khu vực">
-                    <select name="region" defaultValue={filter.region}>
+                    <AppSelect name="region" defaultValue={filter.region}>
                       <option value="">Toàn hệ thống</option>
                       {summary.data?.regions.map((r: Row) => (
                         <option key={r.id} value={r.id}>
                           {r.label}
                         </option>
                       ))}
-                    </select>
+                    </AppSelect>
                   </Field>
                   <Field label="Bữa">
-                    <select name="meal" defaultValue={filter.meal}>
+                    <AppSelect name="meal" defaultValue={filter.meal}>
                       <option value="">Tất cả bữa</option>
                       {Object.entries(MEAL_NAMES).map(([id, name]) => (
                         <option key={id} value={id}>
                           {name}
                         </option>
                       ))}
-                    </select>
+                    </AppSelect>
                   </Field>
                 </>
               )}

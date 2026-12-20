@@ -1,4 +1,5 @@
 "use client";
+import { AppSelect } from "./app-select";
 import { useEffect, useState } from "react";
 import { Clock, Eye, Megaphone, Save, Smartphone } from "lucide-react";
 import { Button, Field, Notice, useLoad } from "./app";
@@ -110,7 +111,7 @@ export function AdminHomePopups() {
           </div>
           <div className="admin-popup-general">
             <Field label="Tần suất hiển thị">
-              <select
+              <AppSelect
                 value={draft.frequency}
                 onChange={(e) =>
                   edit({
@@ -122,10 +123,10 @@ export function AdminHomePopups() {
                 <option value="session">Một lần mỗi phiên</option>
                 <option value="daily">Một lần mỗi ngày</option>
                 <option value="weekly">Một lần mỗi 7 ngày</option>
-              </select>
+              </AppSelect>
             </Field>
             <Field label="Ưu tiên khi cả hai cùng bật">
-              <select
+              <AppSelect
                 value={draft.priority}
                 onChange={(e) =>
                   edit({ ...draft, priority: e.target.value as PopupKind })
@@ -133,7 +134,7 @@ export function AdminHomePopups() {
               >
                 <option value="promotion">Khuyến mãi / sự kiện</option>
                 <option value="install">Hướng dẫn cài app</option>
-              </select>
+              </AppSelect>
             </Field>
             <Field label="Hiện sau (giây)">
               <input
@@ -467,7 +468,7 @@ export function MealCutoffSettings({
               aria-label={`Giờ cuối nhận ${m.name}`}
               disabled={busy}
             />
-            <select
+            <AppSelect
               name={`offset-${m.id}`}
               defaultValue={m.day_offset}
               aria-label={`Ngày hết nhận ${m.name}`}
@@ -475,7 +476,7 @@ export function MealCutoffSettings({
             >
               <option value="0">Cùng ngày</option>
               <option value="1">Ngày kế tiếp</option>
-            </select>
+            </AppSelect>
           </div>
         ))}
       </div>

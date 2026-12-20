@@ -1,4 +1,5 @@
 "use client";
+import { AppSelect } from "./app-select";
 import { AnimatedValue } from "./animated-value";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -448,7 +449,7 @@ function ProductDetail({
               <>
                 <div className="products-order-filters">
                   <Field label="Nhóm đơn">
-                    <select
+                    <AppSelect
                       value={focus}
                       onChange={(e) =>
                         onChange({ focus: e.target.value, dpage: "1" })
@@ -458,10 +459,10 @@ function ProductDetail({
                       <option value="issues">
                         Đối soát đang chờ, mọi ngày
                       </option>
-                    </select>
+                    </AppSelect>
                   </Field>
                   <Field label="Mốc ngày đơn">
-                    <select
+                    <AppSelect
                       value={dateBy}
                       disabled={focus === "issues"}
                       onChange={(e) =>
@@ -470,7 +471,7 @@ function ProductDetail({
                     >
                       <option value="created">Ngày tạo</option>
                       <option value="completed">Ngày hoàn thành</option>
-                    </select>
+                    </AppSelect>
                   </Field>
                 </div>
                 <p className="analytics-footnote">
@@ -592,7 +593,7 @@ function ProductDetail({
                   ))}
                 </div>
                 <Field label="Sắp xếp đánh giá">
-                  <select
+                  <AppSelect
                     value={reviewSort}
                     onChange={(e) =>
                       onChange({ reviewSort: e.target.value, dpage: "1" })
@@ -601,7 +602,7 @@ function ProductDetail({
                     <option value="recent">Mới nhất</option>
                     <option value="highest">Rating cao đến thấp</option>
                     <option value="lowest">Rating thấp đến cao</option>
-                  </select>
+                  </AppSelect>
                 </Field>
                 {report.data.items.length ? (
                   <Table
@@ -1007,7 +1008,7 @@ export function AdminProducts({
           />
         </Field>
         <Field label="Khu vực bếp">
-          <select name="region" defaultValue={q.get("region") || ""}>
+          <AppSelect name="region" defaultValue={q.get("region") || ""}>
             <option value="">Tất cả khu vực</option>
             {q.get("region") &&
               !summary.data?.regions.some(
@@ -1018,10 +1019,10 @@ export function AdminProducts({
                 {r.label}
               </option>
             ))}
-          </select>
+          </AppSelect>
         </Field>
         <Field label="Chef">
-          <select name="chef" defaultValue={q.get("chef") || ""}>
+          <AppSelect name="chef" defaultValue={q.get("chef") || ""}>
             <option value="">Tất cả bếp</option>
             {q.get("chef") &&
               !summary.data?.chefs.some((c: R) => c.id === q.get("chef")) && (
@@ -1032,17 +1033,17 @@ export function AdminProducts({
                 {c.name}
               </option>
             ))}
-          </select>
+          </AppSelect>
         </Field>
         <Field label="Bữa ăn">
-          <select name="meal" defaultValue={q.get("meal") || ""}>
+          <AppSelect name="meal" defaultValue={q.get("meal") || ""}>
             <option value="">Tất cả bữa</option>
             {Object.entries(MEAL_NAMES).map(([k, v]) => (
               <option key={k} value={k}>
                 {v}
               </option>
             ))}
-          </select>
+          </AppSelect>
         </Field>
         <Field label="Tìm món">
           <input
@@ -1163,7 +1164,7 @@ export function AdminProducts({
                 title="Món cần theo dõi"
                 caption="Cảnh báo giúp kiểm tra nội dung, vận hành và đơn liên quan; không tự động ẩn món."
                 action={
-                  <select
+                  <AppSelect
                     aria-label="Nhóm cảnh báo"
                     value={category}
                     onChange={(e) => setCategory(e.target.value)}
@@ -1172,7 +1173,7 @@ export function AdminProducts({
                     <option value="operation">Vận hành</option>
                     <option value="content">Nội dung</option>
                     <option value="performance">Hiệu quả</option>
-                  </select>
+                  </AppSelect>
                 }
               >
                 {!operations.data ? (
@@ -1250,13 +1251,13 @@ export function AdminProducts({
                   caption="Đơn hoàn thành; kỳ trước có cùng số ngày."
                 >
                   <Field label="Chỉ số sức bán">
-                    <select
+                    <AppSelect
                       value={salesMetric}
                       onChange={(e) => setSalesMetric(e.target.value)}
                     >
                       <option value="servings">Số phần</option>
                       <option value="gmv">Doanh số món</option>
-                    </select>
+                    </AppSelect>
                   </Field>
                   {!trends.data ? (
                     <Pending error={trends.error} retry={trends.reload} />
@@ -1290,14 +1291,14 @@ export function AdminProducts({
                   caption="Không gộp món cùng tên của nhiều chef."
                 >
                   <Field label="Xếp hạng món">
-                    <select
+                    <AppSelect
                       value={topMetric}
                       onChange={(e) => setTopMetric(e.target.value)}
                     >
                       <option value="servings">Phần đã bán</option>
                       <option value="gmv">Doanh số món</option>
                       <option value="orders">Đơn hoàn thành</option>
-                    </select>
+                    </AppSelect>
                   </Field>
                   {!trends.data ? (
                     <Pending error={trends.error} retry={trends.reload} />
@@ -1363,7 +1364,7 @@ export function AdminProducts({
               ) : (
                 <>
                   <Field label="Chỉ số nguồn cung">
-                    <select
+                    <AppSelect
                       value={supplyMetric}
                       onChange={(e) => setSupplyMetric(e.target.value)}
                     >
@@ -1377,7 +1378,7 @@ export function AdminProducts({
                       <option value="menu_days">
                         Ngày có thực đơn trong kỳ
                       </option>
-                    </select>
+                    </AppSelect>
                   </Field>
                   <Table
                     headers={["Khu vực bếp", ...Object.values(MEAL_NAMES)]}
@@ -1492,7 +1493,7 @@ export function AdminProducts({
               )}
               <div className="users-list-filters">
                 <Field label="Trạng thái món">
-                  <select
+                  <AppSelect
                     value={q.get("status") || "all"}
                     onChange={(e) => apply({ status: e.target.value })}
                   >
@@ -1501,10 +1502,10 @@ export function AdminProducts({
                         {v}
                       </option>
                     ))}
-                  </select>
+                  </AppSelect>
                 </Field>
                 <Field label="Nhóm món">
-                  <select
+                  <AppSelect
                     value={q.get("group") || "all"}
                     onChange={(e) => apply({ group: e.target.value })}
                   >
@@ -1513,10 +1514,10 @@ export function AdminProducts({
                         {v}
                       </option>
                     ))}
-                  </select>
+                  </AppSelect>
                 </Field>
                 <Field label="Sắp xếp món">
-                  <select
+                  <AppSelect
                     value={q.get("sort") || "newest"}
                     onChange={(e) => apply({ sort: e.target.value })}
                   >
@@ -1525,7 +1526,7 @@ export function AdminProducts({
                         {v}
                       </option>
                     ))}
-                  </select>
+                  </AppSelect>
                 </Field>
                 <button
                   className="text-button"

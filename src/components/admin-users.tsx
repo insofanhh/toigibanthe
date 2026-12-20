@@ -1,4 +1,5 @@
 "use client";
+import { AppSelect } from "./app-select";
 import { AnimatedValue } from "./animated-value";
 import { UserAvatar } from "./user-avatar";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -282,7 +283,7 @@ function RoleDialog({
         }}
       >
         <Field label="Vai trò">
-          <select
+          <AppSelect
             value={role}
             disabled={saving}
             onChange={(event) => {
@@ -303,7 +304,7 @@ function RoleDialog({
                 {name}
               </option>
             ))}
-          </select>
+          </AppSelect>
         </Field>
         <p className="users-role-description">
           {role === "admin"
@@ -1007,7 +1008,7 @@ export function AdminUsers() {
           />
         </Field>
         <Field label="Vai trò">
-          <select
+          <AppSelect
             name="role"
             defaultValue={q.get("role") || "all"}
             onChange={(e) => formApply(e.currentTarget.form!)}
@@ -1016,10 +1017,10 @@ export function AdminUsers() {
             <option value="user">User</option>
             <option value="chef">Chef</option>
             <option value="admin">Admin</option>
-          </select>
+          </AppSelect>
         </Field>
         <Field label="Trạng thái tài khoản">
-          <select
+          <AppSelect
             name="status"
             defaultValue={status}
             onChange={(e) => formApply(e.currentTarget.form!)}
@@ -1027,7 +1028,7 @@ export function AdminUsers() {
             <option value="all">Tất cả trạng thái</option>
             <option value="open">Đang mở</option>
             <option value="locked">Đã khóa</option>
-          </select>
+          </AppSelect>
         </Field>
         <Field label="Tìm tài khoản">
           <input
@@ -1178,7 +1179,7 @@ export function AdminUsers() {
       >
         <div className="users-list-filters">
           <Field label="Nhóm mua hàng">
-            <select
+            <AppSelect
               value={group}
               onChange={(e) => apply({ group: e.target.value, segment: "all" })}
             >
@@ -1187,10 +1188,10 @@ export function AdminUsers() {
                   {v}
                 </option>
               ))}
-            </select>
+            </AppSelect>
           </Field>
           <Field label="Điều kiện trong kỳ">
-            <select
+            <AppSelect
               value={segment}
               onChange={(e) => apply({ segment: e.target.value })}
             >
@@ -1199,10 +1200,10 @@ export function AdminUsers() {
                   {v}
                 </option>
               ))}
-            </select>
+            </AppSelect>
           </Field>
           <Field label="Sắp xếp">
-            <select
+            <AppSelect
               value={q.get("sort") || "newest"}
               onChange={(e) => apply({ sort: e.target.value })}
             >
@@ -1211,7 +1212,7 @@ export function AdminUsers() {
                   {v}
                 </option>
               ))}
-            </select>
+            </AppSelect>
           </Field>
           <button
             className="text-button"

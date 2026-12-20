@@ -1,4 +1,5 @@
 "use client";
+import { AppSelect } from "./app-select";
 import { AnimatedValue } from "./animated-value";
 import { useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -95,13 +96,13 @@ function Select({
 }) {
   return (
     <Field label={label}>
-      <select value={value} onChange={(e) => onChange(e.target.value)}>
+      <AppSelect value={value} onChange={(e) => onChange(e.target.value)}>
         {Object.entries(options).map(([k, v]) => (
           <option key={k} value={k}>
             {v}
           </option>
         ))}
-      </select>
+      </AppSelect>
     </Field>
   );
 }
@@ -1027,34 +1028,34 @@ export function AdminOrders({
           />
         </Field>
         <Field label="Chef">
-          <select name="chef" defaultValue={q.get("chef") || ""}>
+          <AppSelect name="chef" defaultValue={q.get("chef") || ""}>
             <option value="">Tất cả bếp</option>
             {summary.data?.chefs.map((c: R) => (
               <option value={c.id} key={c.id}>
                 {c.name}
               </option>
             ))}
-          </select>
+          </AppSelect>
         </Field>
         <Field label="Khu vực giao">
-          <select name="region" defaultValue={q.get("region") || ""}>
+          <AppSelect name="region" defaultValue={q.get("region") || ""}>
             <option value="">Tất cả vùng giao</option>
             {summary.data?.regions.map((r: R) => (
               <option value={r.id} key={r.id}>
                 {r.label}
               </option>
             ))}
-          </select>
+          </AppSelect>
         </Field>
         <Field label="Bữa ăn">
-          <select name="meal" defaultValue={q.get("meal") || ""}>
+          <AppSelect name="meal" defaultValue={q.get("meal") || ""}>
             <option value="">Tất cả bữa</option>
             {Object.entries(MEAL_NAMES).map(([k, v]) => (
               <option key={k} value={k}>
                 {v}
               </option>
             ))}
-          </select>
+          </AppSelect>
         </Field>
         <Field label="Tìm đơn / khách / chef">
           <input

@@ -1,4 +1,5 @@
 "use client";
+import { AppSelect } from "./app-select";
 import {
   ChefMealPublication,
   ChefPreparationSummary,
@@ -1126,7 +1127,7 @@ function MenuForm({
         </button>
       </div>
       <Field label="Sản phẩm">
-        <select
+        <AppSelect
           name="product"
           value={productId}
           disabled={busy}
@@ -1142,7 +1143,7 @@ function MenuForm({
               {p.name}
             </option>
           ))}
-        </select>
+        </AppSelect>
       </Field>
       <fieldset className="menu-meal-choices" disabled={busy}>
         <legend>Bữa (có thể chọn nhiều)</legend>
@@ -1296,14 +1297,14 @@ function BankSettings({ chef, onSave }: { chef: any; onSave: () => void }) {
     <form className="panel form narrow" onSubmit={save}>
       <h2>Tài khoản nhận chuyển khoản</h2>
       <Field label="Ngân hàng">
-        <select name="bank" defaultValue={chef.bank_bin || ""} required>
+        <AppSelect name="bank" defaultValue={chef.bank_bin || ""} required>
           <option value="">Chọn ngân hàng</option>
           {data?.banks.map((b: any) => (
             <option value={b.bin} key={b.bin}>
               {b.shortName || b.name}
             </option>
           ))}
-        </select>
+        </AppSelect>
       </Field>
       <Field label="Số tài khoản">
         <input
@@ -1690,11 +1691,11 @@ export function AdminDashboard() {
               >
                 <h2>Gửi tin tức</h2>
                 <Field label="Người nhận">
-                  <select name="audience">
+                  <AppSelect name="audience">
                     <option value="all">Tất cả</option>
                     <option value="user">Users</option>
                     <option value="chef">Chefs</option>
-                  </select>
+                  </AppSelect>
                 </Field>
                 <Field label="Tiêu đề">
                   <input name="title" required minLength={3} />
@@ -1943,7 +1944,7 @@ function VoucherForm({ chefs, onSave }: { chefs: any[]; onSave: () => void }) {
           <input name="code" required />
         </Field>
         <Field label="Bếp áp dụng">
-          <select name="chef">
+          <AppSelect name="chef">
             {chefs
               .filter((c) => c.status === "approved")
               .map((c) => (
@@ -1951,7 +1952,7 @@ function VoucherForm({ chefs, onSave }: { chefs: any[]; onSave: () => void }) {
                   {c.name}
                 </option>
               ))}
-          </select>
+          </AppSelect>
         </Field>
       </div>
       <Field label="Tên voucher">

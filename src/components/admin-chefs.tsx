@@ -1,4 +1,5 @@
 "use client";
+import { AppSelect } from "./app-select";
 import { AnimatedValue } from "./animated-value";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -794,7 +795,7 @@ function Detail({
                 ))}
               </div>
               <Field label="Sắp xếp đánh giá">
-                <select
+                <AppSelect
                   value={reviewSort}
                   onChange={(e) =>
                     onChange({ reviewSort: e.target.value, dpage: "1" })
@@ -803,7 +804,7 @@ function Detail({
                   <option value="recent">Mới nhất</option>
                   <option value="highest">Rating cao đến thấp</option>
                   <option value="lowest">Rating thấp đến cao</option>
-                </select>
+                </AppSelect>
               </Field>
               {result.data.items.length ? (
                 <Table
@@ -1332,24 +1333,24 @@ export function AdminChefs({
           />
         </Field>
         <Field label="Khu vực bếp">
-          <select name="region" defaultValue={q.get("region") || ""}>
+          <AppSelect name="region" defaultValue={q.get("region") || ""}>
             <option value="">Tất cả khu vực</option>
             {summary.data?.regions.map((r: Row) => (
               <option value={r.id} key={r.id}>
                 {r.label}
               </option>
             ))}
-          </select>
+          </AppSelect>
         </Field>
         <Field label="Bữa ăn">
-          <select name="meal" defaultValue={q.get("meal") || ""}>
+          <AppSelect name="meal" defaultValue={q.get("meal") || ""}>
             <option value="">Tất cả bữa</option>
             {Object.entries(MEAL_NAMES).map(([id, label]) => (
               <option value={id} key={id}>
                 {label}
               </option>
             ))}
-          </select>
+          </AppSelect>
         </Field>
         <Field label="Tìm bếp">
           <input
@@ -1533,13 +1534,13 @@ export function AdminChefs({
               caption="Đơn hoàn thành trong kỳ; doanh số món sau voucher."
             >
               <Field label="Xếp hạng bếp">
-                <select
+                <AppSelect
                   value={topMetric}
                   onChange={(e) => setTopMetric(e.target.value)}
                 >
                   <option value="gmv">Doanh số món</option>
                   <option value="completed">Đơn hoàn thành</option>
-                </select>
+                </AppSelect>
               </Field>
               {!trends.data ? (
                 <Pending error={trends.error} retry={trends.reload} />
@@ -1617,7 +1618,7 @@ export function AdminChefs({
             </div>
             <div className="users-list-filters">
               <Field label="Trạng thái hồ sơ">
-                <select
+                <AppSelect
                   value={status}
                   onChange={(e) =>
                     apply({ status: e.target.value, group: "all" })
@@ -1639,10 +1640,10 @@ export function AdminChefs({
                         {label}
                       </option>
                     ))}
-                </select>
+                </AppSelect>
               </Field>
               <Field label="Nhóm bếp">
-                <select
+                <AppSelect
                   value={group}
                   onChange={(e) => apply({ group: e.target.value })}
                 >
@@ -1651,10 +1652,10 @@ export function AdminChefs({
                       {label}
                     </option>
                   ))}
-                </select>
+                </AppSelect>
               </Field>
               <Field label="Sắp xếp bếp">
-                <select
+                <AppSelect
                   value={q.get("sort") || "newest"}
                   onChange={(e) => apply({ sort: e.target.value })}
                 >
@@ -1663,7 +1664,7 @@ export function AdminChefs({
                       {label}
                     </option>
                   ))}
-                </select>
+                </AppSelect>
               </Field>
               <button
                 className="text-button"

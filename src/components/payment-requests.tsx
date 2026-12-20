@@ -1,4 +1,5 @@
 "use client";
+import { AppSelect } from "./app-select";
 import { AnimatedValue } from "./animated-value";
 import { useRef, useState } from "react";
 import { Phone, LoaderCircle } from "lucide-react";
@@ -109,13 +110,13 @@ export function CustomerPaymentRequestForm({
         >
           <label className="field">
             <span>Loại yêu cầu</span>
-            <select name="kind">
+            <AppSelect name="kind">
               {Object.entries(PAYMENT_REQUEST_KINDS).map(([value, label]) => (
                 <option value={value} key={value}>
                   {label}
                 </option>
               ))}
-            </select>
+            </AppSelect>
           </label>
           <label className="field">
             <span>Số tiền</span>
@@ -214,14 +215,14 @@ function ResolutionForm({
       <h3>Bằng chứng giải quyết</h3>
       <label className="field">
         <span>Kết quả xử lý</span>
-        <select
+        <AppSelect
           name="resolution"
           defaultValue={value.kind === "REFUND" ? "REFUNDED" : "RESOLVED"}
           disabled={busy}
         >
           <option value="RESOLVED">Đã giải quyết đối soát</option>
           <option value="REFUNDED">Đã hoàn tiền cho khách</option>
-        </select>
+        </AppSelect>
       </label>
       <label className="field">
         <span>Nội dung giải quyết</span>

@@ -1,4 +1,5 @@
 "use client";
+import { AppSelect } from "./app-select";
 import { useState } from "react";
 import { CalendarDays, Save, Play, Pause } from "lucide-react";
 import { Button, Field, Notice, useLoad } from "./app";
@@ -169,10 +170,10 @@ export function AdminPreorderSettings() {
             />
           </Field>
           <Field label="Ngày mở">
-            <select name={"offset-" + m.mealId} defaultValue={m.dayOffset}>
+            <AppSelect name={"offset-" + m.mealId} defaultValue={m.dayOffset}>
               <option value="0">Cùng ngày</option>
               <option value="1">Ngày kế tiếp</option>
-            </select>
+            </AppSelect>
           </Field>
           <small>
             Hết nhận {m.cutoff}

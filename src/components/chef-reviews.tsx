@@ -1,4 +1,5 @@
 "use client";
+import { AppSelect } from "./app-select";
 import { AnimatedValue } from "./animated-value";
 
 import { useState } from "react";
@@ -35,7 +36,7 @@ export function ChefReviews({ chefId }: { chefId: string }) {
         </h2>
         <label>
           Sắp xếp
-          <select
+          <AppSelect
             aria-label="Sắp xếp đánh giá"
             value={sort}
             onChange={(e) => {
@@ -47,7 +48,7 @@ export function ChefReviews({ chefId }: { chefId: string }) {
             <option value="highest">Sao cao đến thấp</option>
             <option value="lowest">Sao thấp đến cao</option>
             <option value="recent">Mới nhất</option>
-          </select>
+          </AppSelect>
         </label>
       </div>
       {reviews.map((r) => (

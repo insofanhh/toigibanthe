@@ -1,4 +1,5 @@
 "use client";
+import { AppSelect } from "./app-select";
 import { deliverySlotAvailable } from "@/lib/preorder-domain";
 import {
   catalogLabel,
@@ -1214,7 +1215,7 @@ function DishList({ path }: { path: string }) {
       />
       <SearchBox initial={query} />
       <div className="filter-row">
-        <select
+        <AppSelect
           aria-label="Sắp xếp"
           value={sort}
           onChange={(e) => setSort(e.target.value)}
@@ -1222,8 +1223,8 @@ function DishList({ path }: { path: string }) {
           <option value="near">Gần nhất</option>
           <option value="rating">Đánh giá tốt</option>
           <option value="price">Giá thấp trước</option>
-        </select>
-        <select
+        </AppSelect>
+        <AppSelect
           aria-label="Mức giá"
           value={maxPrice}
           onChange={(e) => setMaxPrice(e.target.value)}
@@ -1232,7 +1233,7 @@ function DishList({ path }: { path: string }) {
           <option value="35000">Dưới 35.000đ</option>
           <option value="50000">Dưới 50.000đ</option>
           <option value="70000">Dưới 70.000đ</option>
-        </select>
+        </AppSelect>
         <span>
           <AnimatedValue>{list.length}</AnimatedValue> món đã tải
         </span>
@@ -2549,7 +2550,7 @@ function Checkout() {
           )}
           {firstDish?.mode === "PREORDER" && !rolledOver && (
             <Field label="Khung giờ giao">
-              <select
+              <AppSelect
                 required
                 value={firstDish.deliverySlotId || ""}
                 onChange={(e) => {
@@ -2573,7 +2574,7 @@ function Checkout() {
                     {!slot.enabled ? " · Ngừng nhận" : ""}
                   </option>
                 ))}
-              </select>
+              </AppSelect>
             </Field>
           )}
           <button
@@ -3196,13 +3197,13 @@ function OrderDetail({ id }: { id: string }) {
               }}
             >
               <h3>Đánh giá bữa ăn</h3>
-              <select name="rating">
+              <AppSelect name="rating">
                 <option value="5">5 sao</option>
                 <option value="4">4 sao</option>
                 <option value="3">3 sao</option>
                 <option value="2">2 sao</option>
                 <option value="1">1 sao</option>
-              </select>
+              </AppSelect>
               <textarea name="body" placeholder="Nhận xét của bạn" />
               <Button type="submit">Gửi đánh giá</Button>
             </form>
