@@ -1,17 +1,28 @@
 import { nextServiceDate } from "./preorder-domain";
 import { ensurePreorderSchema } from "./preorder-schema";
-import { validateMenuDate, catalogChanged } from "./preorders";
+import {
+  validateMenuDate,
+  catalogChanged,
+  preorderSettings,
+} from "./preorders";
+import { synchronizeAutomaticSlots } from "./automatic-delivery";
 import { randomUUID } from "node:crypto";
 import { rows, exec, transaction, sqlDate, type DB } from "./db";
 import {
   type Actor,
   cutoffAt,
+  parseUTC,
   serviceDate,
   CHEF_PROCESSING_ORDER_STATUSES,
 } from "./domain";
 import { AppError } from "./http";
 import { notify } from "./notifications";
-import { chefSchema, productSchema, bankSchema } from "./validation";
+import {
+  chefSchema,
+  productSchema,
+  bankSchema,
+  menuBatchSchema,
+} from "./validation";
 import { listAdminPaymentExceptions } from "./payment-requests";
 import { attachPaymentRequestSummaries } from "./payment-request-store";
 import { analyticsLive } from "./analytics";
@@ -315,9 +326,16 @@ export async function saveMenu(
     date?: string;
   },
 ) {
+  const { date, productId, ...meal } = input;
+  return saveMenus(user, { date, productId, meals: [meal] });
+}
+export async function saveMenus(user: Actor, input: unknown) {
+  const data = menuBatchSchema.parse(input);
   await ensurePreorderSchema();
-  const date = input.date || serviceDate();
+  const date = data.date || serviceDate();
   validateMenuDate(date);
+  if (data.allowPreorderTomorrow && date !== serviceDate())
+    throw new AppError("Chỉ bật đặt trước ngày mai khi thêm món cho hôm nay.");
   const c = await ownedChef(user);
   if (c.status !== "approved") throw new AppError("Bếp chưa được duyệt.", 403);
   return transaction(async (db) => {
@@ -325,71 +343,174 @@ export async function saveMenu(
     const p = (
       await rows<{ price: number }>(
         "SELECT price FROM products WHERE id=? AND chef_id=? AND active=TRUE",
-        [input.productId, c.id],
+        [data.productId, c.id],
         db,
       )
     )[0];
     if (!p) throw new AppError("Món không hợp lệ.");
-    const m = (
-      await rows<{ cutoff_time: string; day_offset: number }>(
-        "SELECT * FROM meal_settings WHERE id=?",
-        [input.mealId],
+    for (const item of [...data.meals].sort((a, b) =>
+      a.mealId.localeCompare(b.mealId),
+    )) {
+      const m = (
+        await rows<{ cutoff_time: string; day_offset: number }>(
+          "SELECT * FROM meal_settings WHERE id=?",
+          [item.mealId],
+          db,
+        )
+      )[0];
+      if (!m) throw new AppError("Bữa không hợp lệ.");
+      const [schedule] = await rows<{ cutoff_at: string }>(
+        "SELECT s.cutoff_at FROM preorder_meals s JOIN kitchen_sessions k ON k.id=s.session_id WHERE k.chef_id=? AND k.service_date=? AND s.meal_id=?",
+        [c.id, date, item.mealId],
         db,
-      )
-    )[0];
-    if (!m) throw new AppError("Bữa không hợp lệ.");
-    const [schedule] = await rows<{ cutoff_at: string }>(
-      "SELECT s.cutoff_at FROM preorder_meals s JOIN kitchen_sessions k ON k.id=s.session_id WHERE k.chef_id=? AND k.service_date=? AND s.meal_id=?",
-      [c.id, date, input.mealId],
-      db,
-    );
-    const deadline = schedule
-      ? new Date(schedule.cutoff_at.replace(" ", "T") + "Z")
-      : cutoffAt(date, m.cutoff_time, m.day_offset);
-    if (deadline.getTime() <= Date.now())
-      throw new AppError("Bữa đã hết giờ nhận.");
-    if (input.salePrice && input.salePrice >= p.price)
-      throw new AppError("Giá sale phải nhỏ hơn giá gốc.");
-    const campaign = (
-      await rows<{ id: string }>(
-        "SELECT id FROM campaigns WHERE active=TRUE AND starts_at<=? AND ends_at>? LIMIT 1",
-        [sqlDate(), sqlDate()],
+      );
+      const deadline = schedule
+        ? new Date(schedule.cutoff_at.replace(" ", "T") + "Z")
+        : cutoffAt(date, m.cutoff_time, m.day_offset);
+      if (deadline.getTime() <= Date.now())
+        throw new AppError("Bữa đã hết giờ nhận.");
+      if (item.salePrice && item.salePrice >= p.price)
+        throw new AppError("Giá sale phải nhỏ hơn giá gốc.");
+      const campaign = (
+        await rows<{ id: string }>(
+          "SELECT id FROM campaigns WHERE active=TRUE AND starts_at<=? AND ends_at>? LIMIT 1",
+          [sqlDate(), sqlDate()],
+          db,
+        )
+      )[0];
+      if (item.salePrice && !campaign)
+        throw new AppError("Hiện chưa có sự kiện sale.");
+      await exec(
+        "INSERT INTO kitchen_sessions VALUES (?,?,?,?,?) ON DUPLICATE KEY UPDATE chef_id=VALUES(chef_id)",
+        [randomUUID(), c.id, date, false, sqlDate()],
         db,
-      )
-    )[0];
-    if (input.salePrice && !campaign)
-      throw new AppError("Hiện chưa có sự kiện sale.");
-    await exec(
-      "INSERT INTO kitchen_sessions VALUES (?,?,?,?,?) ON DUPLICATE KEY UPDATE chef_id=VALUES(chef_id)",
-      [randomUUID(), c.id, date, false, sqlDate()],
-      db,
-    );
-    const k = (
-      await rows<{ id: string }>(
-        "SELECT id FROM kitchen_sessions WHERE chef_id=? AND service_date=?",
-        [c.id, date],
+      );
+      const k = (
+        await rows<{ id: string }>(
+          "SELECT id FROM kitchen_sessions WHERE chef_id=? AND service_date=?",
+          [c.id, date],
+          db,
+        )
+      )[0];
+      await exec(
+        "INSERT INTO daily_menu VALUES (?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE stock=VALUES(stock),sale_price=VALUES(sale_price),campaign_id=VALUES(campaign_id),enabled=VALUES(enabled),cutoff_at=VALUES(cutoff_at)",
+        [
+          randomUUID(),
+          k.id,
+          data.productId,
+          item.mealId,
+          sqlDate(deadline),
+          item.stock,
+          item.salePrice,
+          item.salePrice ? campaign?.id : null,
+          item.enabled,
+        ],
         db,
-      )
-    )[0];
-    await exec(
-      "INSERT INTO daily_menu VALUES (?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE stock=VALUES(stock),sale_price=VALUES(sale_price),campaign_id=VALUES(campaign_id),enabled=VALUES(enabled),cutoff_at=VALUES(cutoff_at)",
-      [
-        randomUUID(),
-        k.id,
-        input.productId,
-        input.mealId,
-        sqlDate(deadline),
-        input.stock,
-        input.salePrice,
-        input.salePrice ? campaign?.id : null,
-        input.enabled,
-      ],
-      db,
-    );
-    await audit(db, user, "menu.saved", String(c.id), {
-      ...input,
-      serviceDate: date,
-    });
+      );
+      await audit(db, user, "menu.saved", String(c.id), {
+        ...item,
+        productId: data.productId,
+        serviceDate: date,
+      });
+    }
+    if (data.allowPreorderTomorrow) {
+      const [bank] = await rows<any>(
+        "SELECT * FROM chefs WHERE id=?",
+        [c.id],
+        db,
+      );
+      if (!bank.bank_bin || !bank.account_no || !bank.account_name)
+        throw new AppError("Cấu hình ngân hàng trước khi nhận đặt trước.");
+      const settings = await preorderSettings(db);
+      if (!settings.enabled)
+        throw new AppError("Hệ thống đang tắt nhận đặt trước.");
+      const meals = data.meals
+        .filter((m) => m.enabled && m.stock > 0)
+        .sort((a, b) => a.mealId.localeCompare(b.mealId));
+      if (!meals.length)
+        throw new AppError(
+          "Chọn ít nhất một bữa đang nhận và còn suất để đặt trước.",
+        );
+      const copyNow = new Date();
+      if (date !== serviceDate(copyNow))
+        throw new AppError(
+          "Ngày đã thay đổi. Hãy mở lại thực đơn trước khi bật đặt trước.",
+        );
+      const tomorrow = nextServiceDate(copyNow);
+      await exec(
+        "INSERT INTO kitchen_sessions VALUES (?,?,?,?,?) ON DUPLICATE KEY UPDATE chef_id=VALUES(chef_id)",
+        [randomUUID(), c.id, tomorrow, false, sqlDate()],
+        db,
+      );
+      const [session] = await rows<{ id: string }>(
+        "SELECT id FROM kitchen_sessions WHERE chef_id=? AND service_date=? FOR UPDATE",
+        [c.id, tomorrow],
+        db,
+      );
+      for (const meal of meals) {
+        const template = settings.openings.find(
+          (m) => m.mealId === meal.mealId,
+        )!;
+        const [old] = await rows<any>(
+          "SELECT * FROM preorder_meals WHERE session_id=? AND meal_id=? FOR UPDATE",
+          [session.id, meal.mealId],
+          db,
+        );
+        const opens = old
+          ? parseUTC(old.opens_at)
+          : cutoffAt(tomorrow, template.time, template.dayOffset);
+        const cutoff = old
+          ? parseUTC(old.cutoff_at)
+          : cutoffAt(tomorrow, template.cutoff, template.cutoffOffset);
+        if (opens >= cutoff || cutoff.getTime() <= Date.now())
+          throw new AppError("Khung giờ nhận đặt trước không hợp lệ.");
+        const scheduleId = old?.id || randomUUID();
+        await synchronizeAutomaticSlots(
+          {
+            id: scheduleId,
+            opens_at: sqlDate(opens),
+            cutoff_at: sqlDate(cutoff),
+          },
+          db,
+        );
+        await exec(
+          "INSERT INTO preorder_meals (id,session_id,meal_id,state,preorder_enabled,opens_at,cutoff_at,cancel_before) VALUES (?,?,?,'published',TRUE,?,?,?) ON DUPLICATE KEY UPDATE state='published',preorder_enabled=TRUE",
+          [
+            scheduleId,
+            session.id,
+            meal.mealId,
+            sqlDate(opens),
+            sqlDate(cutoff),
+            sqlDate(new Date(opens.getTime() - settings.cancelMinutes * 60000)),
+          ],
+          db,
+        );
+        // An existing tomorrow menu may already have reservations. Never reset its stock or price.
+        await exec(
+          "INSERT IGNORE INTO daily_menu SELECT ?,?,m.product_id,m.meal_id,?,m.stock,m.sale_price,m.campaign_id,m.enabled FROM daily_menu m JOIN kitchen_sessions k ON k.id=m.session_id WHERE k.chef_id=? AND k.service_date=? AND m.product_id=? AND m.meal_id=?",
+          [
+            randomUUID(),
+            session.id,
+            sqlDate(cutoff),
+            c.id,
+            date,
+            data.productId,
+            meal.mealId,
+          ],
+          db,
+        );
+        await exec(
+          "UPDATE daily_menu SET cutoff_at=? WHERE session_id=? AND meal_id=?",
+          [sqlDate(cutoff), session.id, meal.mealId],
+          db,
+        );
+      }
+      await audit(db, user, "menu.allow-preorder-tomorrow", String(c.id), {
+        productId: data.productId,
+        serviceDate: tomorrow,
+        meals: meals.map((m) => m.mealId),
+      });
+    }
     await catalogChanged(db);
     await analyticsLive(db, String(c.id));
     return { ok: true };

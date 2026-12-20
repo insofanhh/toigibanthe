@@ -1,3 +1,7 @@
+import {
+  synchronizeAutomaticSlots,
+  ensureAutomaticDeliverySlots,
+} from "./automatic-delivery";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { rows, exec, transaction, sqlDate, type DB } from "./db";
@@ -6,6 +10,7 @@ import { cutoffAt, serviceDate, parseUTC, type Actor } from "./domain";
 import { ensurePreorderSchema } from "./preorder-schema";
 import {
   DEFAULT_OPENING,
+  AUTOMATIC_SLOT_CAPACITY,
   nextServiceDate,
   shiftServiceDate,
   scheduleMode,
@@ -135,14 +140,15 @@ export function validateMenuDate(date: string) {
 export async function deliverySlots(
   scheduleIds: string[],
   db?: DB,
+  now = new Date(),
 ): Promise<Record<string, DeliverySlot[]>> {
   if (!scheduleIds.length) return {};
   const values = await rows<any>(
     `SELECT s.*,(SELECT COUNT(*) FROM order_delivery d JOIN orders o ON o.id=d.order_id
       WHERE d.slot_id=s.id AND o.status NOT IN ('CANCELLED','REJECTED','EXPIRED')
-      AND (o.status<>'PLACED' OR o.expires_at>UTC_TIMESTAMP(3))) reserved
+      AND (o.status<>'PLACED' OR o.expires_at>?)) reserved
       FROM delivery_slots s WHERE s.schedule_id IN (?) ORDER BY s.starts_at,s.id`,
-    [scheduleIds],
+    [sqlDate(now), scheduleIds],
     db,
   );
   const result: Record<string, DeliverySlot[]> = {};
@@ -152,6 +158,7 @@ export async function deliverySlots(
       startsAt: parseUTC(s.starts_at).toISOString(),
       endsAt: parseUTC(s.ends_at).toISOString(),
       capacity: Number(s.capacity),
+      automatic: Number(s.capacity) === AUTOMATIC_SLOT_CAPACITY,
       remaining: Math.max(0, s.capacity - s.reserved),
       enabled: Boolean(s.enabled),
     });
@@ -160,6 +167,7 @@ export async function deliverySlots(
 export async function chefSchedules(user: Actor, date: string) {
   validateMenuDate(date);
   await ensurePreorderSchema();
+  await ensureAutomaticDeliverySlots();
   const [chef] = await rows<any>("SELECT id FROM chefs WHERE user_id=?", [
     user.id,
   ]);
@@ -187,18 +195,6 @@ const scheduleSchema = z.object({
   mealId: z.enum(["breakfast", "lunch", "dinner", "late"]),
   state: z.enum(["draft", "published", "paused"]),
   preorderEnabled: z.boolean(),
-  slots: z
-    .array(
-      z.object({
-        id: z.string().max(36).optional(),
-        start: clock,
-        end: clock,
-        capacity: z.number().int().min(1).max(1000),
-        enabled: z.boolean(),
-      }),
-    )
-    .min(1)
-    .max(24),
 });
 export async function saveChefSchedule(user: Actor, input: unknown) {
   const b = scheduleSchema.parse(input);
@@ -249,109 +245,16 @@ export async function saveChefSchedule(user: Actor, input: unknown) {
     if (opens >= cutoff || cutoff.getTime() <= Date.now())
       throw new AppError("Khung giờ bán của bữa không hợp lệ hoặc đã hết giờ.");
     const scheduleId = old?.id || randomUUID();
-    const previous = old
-      ? await rows<any>(
-          "SELECT * FROM delivery_slots WHERE schedule_id=? ORDER BY id FOR UPDATE",
-          [scheduleId],
-          db,
-        )
-      : [];
-    if (
-      new Set(b.slots.filter((s) => s.id).map((s) => s.id)).size !==
-      b.slots.filter((s) => s.id).length
-    )
-      throw new AppError("Khung giao bị lặp.");
-    const actualOpeningTime = opens.toLocaleTimeString("en-GB", {
-      timeZone: "Asia/Ho_Chi_Minh",
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-    const actualOpeningOffset = serviceDate(opens) === b.date ? 0 : 1;
-    const intervals: { start: number; end: number }[] = [];
-    for (const s of b.slots) {
-      const start = cutoffAt(
-        b.date,
-        s.start,
-        s.start < actualOpeningTime
-          ? actualOpeningOffset + 1
-          : actualOpeningOffset,
-      );
-      const end = cutoffAt(
-        b.date,
-        s.end,
-        (s.start < actualOpeningTime
-          ? actualOpeningOffset + 1
-          : actualOpeningOffset) + (s.end < s.start ? 1 : 0),
-      );
-      if (
-        start < opens ||
-        end <= start ||
-        end.getTime() - start.getTime() > 120 * 60000 ||
-        end.getTime() > cutoff.getTime() + 180 * 60000
-      )
-        throw new AppError(
-          "Khung giao phải sau giờ mở bán, dài tối đa 2 giờ và kết thúc trong 3 giờ sau giờ hết nhận.",
-        );
-      if (
-        intervals.some(
-          (i) => start.getTime() < i.end && end.getTime() > i.start,
-        )
-      )
-        throw new AppError(
-          "Các khung giao của cùng bữa không được chồng nhau.",
-        );
-      intervals.push({ start: start.getTime(), end: end.getTime() });
-      const existing = previous.find((p) => p.id === s.id);
-      if (s.id && !existing)
-        throw new AppError("Khung giao không thuộc bữa này.");
-      if (existing) {
-        const [usage] = await rows<{ count: number }>(
-          "SELECT COUNT(*) count FROM order_delivery d JOIN orders o ON o.id=d.order_id WHERE d.slot_id=? AND o.status NOT IN ('CANCELLED','REJECTED','EXPIRED')",
-          [s.id],
-          db,
-        );
-        if (usage.count > s.capacity)
-          throw new AppError(
-            "Không thể giảm sức chứa dưới số đơn đang giữ chỗ.",
-          );
-        if (
-          usage.count &&
-          (parseUTC(existing.starts_at).getTime() !== start.getTime() ||
-            parseUTC(existing.ends_at).getTime() !== end.getTime())
-        )
-          throw new AppError(
-            "Khung đã có đơn không được đổi giờ. Hãy thêm khung mới.",
-          );
-      }
-      await exec(
-        "INSERT INTO delivery_slots VALUES (?,?,?,?,?,?) ON DUPLICATE KEY UPDATE capacity=VALUES(capacity),enabled=VALUES(enabled),starts_at=VALUES(starts_at),ends_at=VALUES(ends_at)",
-        [
-          s.id || randomUUID(),
-          scheduleId,
-          sqlDate(start),
-          sqlDate(end),
-          s.capacity,
-          s.enabled,
-        ],
-        db,
-      );
-    }
-    for (const removed of previous.filter(
-      (p) => !b.slots.some((s) => s.id === p.id),
-    ))
-      await exec(
-        "UPDATE delivery_slots SET enabled=FALSE WHERE id=?",
-        [removed.id],
-        db,
-      );
+    await synchronizeAutomaticSlots(
+      { id: scheduleId, opens_at: sqlDate(opens), cutoff_at: sqlDate(cutoff) },
+      db,
+    );
     if (b.state === "published") {
-      if (!b.slots.some((s) => s.enabled))
-        throw new AppError("Bật ít nhất một khung giao trước khi đăng.");
       if (
         !(
           await rows(
-            "SELECT id FROM daily_menu WHERE session_id=? AND meal_id=? AND enabled=TRUE AND stock>0 LIMIT 1",
-            [session.id, b.mealId],
+            "SELECT id FROM daily_menu WHERE session_id=? AND meal_id=? AND enabled=TRUE AND (stock>0 OR ?=TRUE) LIMIT 1",
+            [session.id, b.mealId, Boolean(old)],
             db,
           )
         ).length
@@ -441,6 +344,9 @@ export async function validateOrderMenu(
     throw new AppError("Bữa chưa mở bán, đã hết giờ hoặc đang tạm ngừng nhận.");
   if (selection.expectedPreorder === false && mode === "PREORDER")
     throw new AppError("Vui lòng xác nhận đây là đơn đặt trước cho ngày mai.");
+  // Once today's meal opens, use the normal checkout and stock rules.
+  // Delivery windows only apply to orders placed for tomorrow.
+  if (mode === "REGULAR") return null;
   if (!selection.deliverySlotId)
     throw new AppError("Chọn khung giờ giao trước khi đặt.");
   const [slot] = await rows<any>(
@@ -449,14 +355,16 @@ export async function validateOrderMenu(
     [selection.deliverySlotId, schedule.id],
     db,
   );
-  if (!slot?.enabled || parseUTC(slot.starts_at).getTime() <= now.getTime())
+  const automatic = Number(slot?.capacity) === AUTOMATIC_SLOT_CAPACITY;
+  const slotDeadline = automatic ? slot?.ends_at : slot?.starts_at;
+  if (!slot?.enabled || parseUTC(slotDeadline).getTime() <= now.getTime())
     throw new AppError("Khung giao đã ngừng nhận. Hãy chọn khung khác.");
   const [usage] = await rows<{ count: number }>(
     "SELECT COUNT(*) count FROM order_delivery d JOIN orders o ON o.id=d.order_id WHERE d.slot_id=? AND o.status NOT IN ('CANCELLED','REJECTED','EXPIRED') AND (o.status<>'PLACED' OR o.expires_at>?)",
     [slot.id, sqlDate(now)],
     db,
   );
-  if (usage.count >= slot.capacity)
+  if (!automatic && usage.count >= slot.capacity)
     throw new AppError("Khung giao đã đủ đơn. Hãy chọn khung khác.");
   return {
     scheduleId: schedule.id as string,
@@ -465,6 +373,7 @@ export async function validateOrderMenu(
     wasPreorder: mode === "PREORDER",
     opensAt: schedule.opens_at as string,
     startsAt: slot.starts_at as string,
+    slotDeadline: slotDeadline as string,
     endsAt: slot.ends_at as string,
     cancelBefore: schedule.cancel_before as string,
   };

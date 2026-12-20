@@ -1,3 +1,5 @@
+import { saveMenus } from "@/lib/manage";
+import { menuSaveSchema } from "@/lib/validation";
 import { copyTomorrowMenu } from "@/lib/manage";
 import {
   adminPreorderOverview,
@@ -92,7 +94,6 @@ import {
   applyChef,
   saveBank,
   saveProduct,
-  saveMenu,
   setKitchen,
   ownedChef,
   adminOverview,
@@ -196,6 +197,7 @@ async function dispatch(req: Request) {
     path = url.pathname.slice(5).split("/"),
     [section, action, id] = path,
     method = req.method;
+  if (section === "clock" && method === "GET") return {serverNow:new Date().toISOString()};
   if (section === "analytics" && action === "events" && method === "POST") {
     if (Number(req.headers.get("content-length") || 0) > 4096)
       throw new AppError("Sự kiện quá lớn.", 413);
@@ -334,8 +336,8 @@ async function dispatch(req: Request) {
       {
         userId: user?.id,
         day: z
-          .enum(["today", "tomorrow"])
-          .parse(url.searchParams.get("day") || "today"),
+          .enum(["all", "today", "tomorrow"])
+          .parse(url.searchParams.get("day") || "all"),
         productId: url.searchParams.get("product")?.slice(0, 36),
         chefId: url.searchParams.get("chef")?.slice(0, 36),
         meal: url.searchParams.get("meal") || undefined,
@@ -773,22 +775,7 @@ async function dispatch(req: Request) {
     if (action === "menu-copy" && method === "POST")
       return copyTomorrowMenu(user);
     if (action === "menu" && method === "POST")
-      return saveMenu(
-        user,
-        z
-          .object({
-            date: z
-              .string()
-              .regex(/^\d{4}-\d{2}-\d{2}$/)
-              .optional(),
-            productId: z.string().max(36),
-            mealId: z.enum(["breakfast", "lunch", "dinner", "late"]),
-            stock: z.number().int().min(0).max(1000),
-            salePrice: z.number().int().min(1000).nullable(),
-            enabled: z.boolean(),
-          })
-          .parse(await req.json()),
-      );
+      return saveMenus(user, menuSaveSchema.parse(await req.json()));
   }
   if (section === "admin") {
     const user = await requireRole("admin");

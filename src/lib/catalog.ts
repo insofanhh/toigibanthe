@@ -1,9 +1,14 @@
+import { ensureAutomaticDeliverySlots } from "./automatic-delivery";
+import {
+  AVAILABLE_MENU_SQL,
+  catalogScope,
+  type CatalogDay,
+} from "./menu-availability";
 import { ensurePreorderSchema } from "./preorder-schema";
 import { preorderSettings, deliverySlots } from "./preorders";
 import {
   scheduleMode,
   nextServiceDate,
-  shiftServiceDate,
   type MenuOption,
 } from "./preorder-domain";
 import { rows, sqlDate } from "./db";
@@ -20,9 +25,10 @@ import {
 
 export async function nearbyMapChefs(location: Location): Promise<ChefMapFeed> {
   await ensurePreorderSchema();
-  const date = serviceDate();
-  const prev = new Date(`${date}T12:00:00+07:00`);
-  prev.setUTCDate(prev.getUTCDate() - 1);
+  await ensureAutomaticDeliverySlots();
+  const now = new Date();
+  const settings = await preorderSettings();
+  const scope = catalogScope("all", now, settings.enabled);
   const chefs = await rows<{
     id: string;
     name: string;
@@ -37,28 +43,20 @@ export async function nearbyMapChefs(location: Location): Promise<ChefMapFeed> {
     radiusKm: number;
     distance: number;
   }>(
-    `SELECT c.id,c.name,c.bio,c.area,c.avatar_url avatar,c.rating,c.rating_count ratingCount,
+    `WITH clock AS (SELECT CAST(? AS DATETIME(3)) now_at) SELECT c.id,c.name,c.bio,c.area,c.avatar_url avatar,c.rating,c.rating_count ratingCount,
       c.completed_orders completedOrders,c.lat,c.lng,c.radius_km radiusKm,
       6371*ACOS(LEAST(1,GREATEST(-1,COS(RADIANS(?))*COS(RADIANS(c.lat))*COS(RADIANS(c.lng)-RADIANS(?))+SIN(RADIANS(?))*SIN(RADIANS(c.lat))))) distance
-      FROM chefs c JOIN users u ON u.id=c.user_id
+      FROM clock CROSS JOIN chefs c JOIN users u ON u.id=c.user_id
       WHERE c.status='approved' AND u.active=TRUE
       AND EXISTS (
         SELECT 1 FROM kitchen_sessions k JOIN daily_menu m ON m.session_id=k.id
         JOIN products p ON p.id=m.product_id JOIN meal_settings ms ON ms.id=m.meal_id
         LEFT JOIN preorder_meals sm ON sm.session_id=k.id AND sm.meal_id=m.meal_id
-        WHERE k.chef_id=c.id AND p.chef_id=c.id AND p.active=TRUE AND ((sm.id IS NULL AND k.is_open=TRUE) OR (sm.state='published' AND sm.opens_at<=UTC_TIMESTAMP(3)))
-        AND m.enabled=TRUE AND m.stock>0 AND m.cutoff_at>?
-        AND (k.service_date=? OR (k.service_date=? AND ms.day_offset=1))
+        WHERE k.chef_id=c.id AND p.chef_id=c.id AND p.active=TRUE
+        AND ${AVAILABLE_MENU_SQL} AND ${scope.sql}
       )
       HAVING distance<=radiusKm ORDER BY distance,c.id`,
-    [
-      location.lat,
-      location.lng,
-      location.lat,
-      sqlDate(),
-      date,
-      serviceDate(prev),
-    ],
+    [sqlDate(now), location.lat, location.lng, location.lat, ...scope.values],
   );
   return {
     chefs: chefs.map((c) => ({
@@ -83,33 +81,31 @@ export async function feed(
     favorite?: boolean;
     productId?: string;
     chefId?: string;
-    day?: "today" | "tomorrow";
+    day?: CatalogDay;
   } = {},
+  at = new Date(),
 ): Promise<Feed> {
   await ensurePreorderSchema();
-  const now = sqlDate(),
-    today = serviceDate();
-  const date = options.day === "tomorrow" ? nextServiceDate() : today;
+  await ensureAutomaticDeliverySlots();
+  const now = sqlDate(at),
+    today = serviceDate(at);
+  const day = options.day || "all";
   const settings = await preorderSettings();
+  const scope = catalogScope(day, at, settings.enabled);
   const conditions = [
     "c.status='approved'",
     "u.active=TRUE",
     "p.active=TRUE",
-    "m.enabled=TRUE",
-    "m.stock>0",
-    "m.cutoff_at>?",
-    options.day === "tomorrow"
-      ? "k.service_date=? AND sm.state='published' AND sm.preorder_enabled=TRUE AND ?=TRUE"
-      : "((k.service_date=? OR (k.service_date=? AND ms.day_offset=1)) AND ((sm.id IS NULL AND k.is_open=TRUE) OR sm.state='published'))",
+    AVAILABLE_MENU_SQL,
+    scope.sql,
   ];
   const values: unknown[] = [
+    now,
     location.lat,
     location.lng,
     location.lat,
     options.userId || "",
-    now,
-    date,
-    options.day === "tomorrow" ? settings.enabled : shiftServiceDate(today, -1),
+    ...scope.values,
   ];
   for (const [key, value] of [
     ["m.meal_id", options.meal],
@@ -127,21 +123,21 @@ export async function feed(
   if (options.favorite) conditions.push("f.user_id IS NOT NULL");
   if (options.sale)
     conditions.push(
-      "ca.active=TRUE AND ca.starts_at<=UTC_TIMESTAMP(3) AND ca.ends_at>UTC_TIMESTAMP(3) AND m.sale_price>0 AND m.sale_price<p.price",
+      "ca.active=TRUE AND ca.starts_at<=clock.now_at AND ca.ends_at>clock.now_at AND m.sale_price>0 AND m.sale_price<p.price",
     );
   const offset = options.offset || 0,
     limit = Math.min(options.limit || 60, 100);
   // Paginate distinct products first, then return every meal of those products.
   const data = await rows<any>(
-    `WITH candidates AS (
+    `WITH clock AS (SELECT CAST(? AS DATETIME(3)) now_at), candidates AS (
     SELECT p.*,m.id menu_id,m.meal_id,m.stock,m.cutoff_at,m.sale_price,k.service_date,
     sm.id schedule_id,sm.opens_at,sm.cancel_before,sm.preorder_enabled,
     c.name chef_name,c.avatar_url chef_avatar,c.bio,c.area,c.radius_km,
     c.rating chef_rating,c.rating_count chef_rating_count,c.completed_orders,
     6371*ACOS(LEAST(1,GREATEST(-1,COS(RADIANS(?))*COS(RADIANS(c.lat))*COS(RADIANS(c.lng)-RADIANS(?))+SIN(RADIANS(?))*SIN(RADIANS(c.lat))))) distance,
-    (ca.active=TRUE AND ca.starts_at<=UTC_TIMESTAMP(3) AND ca.ends_at>UTC_TIMESTAMP(3)) campaign_active,
+    (ca.active=TRUE AND ca.starts_at<=clock.now_at AND ca.ends_at>clock.now_at) campaign_active,
     (f.user_id IS NOT NULL) liked
-    FROM daily_menu m JOIN products p ON p.id=m.product_id JOIN kitchen_sessions k ON k.id=m.session_id
+    FROM clock CROSS JOIN daily_menu m JOIN products p ON p.id=m.product_id JOIN kitchen_sessions k ON k.id=m.session_id
     JOIN chefs c ON c.id=p.chef_id JOIN users u ON u.id=c.user_id JOIN meal_settings ms ON ms.id=m.meal_id
     LEFT JOIN preorder_meals sm ON sm.session_id=k.id AND sm.meal_id=m.meal_id
     LEFT JOIN campaigns ca ON ca.id=m.campaign_id LEFT JOIN favorites f ON f.product_id=p.id AND f.user_id=?
@@ -151,9 +147,11 @@ export async function feed(
   SELECT n.* FROM nearby n JOIN products_page page ON page.id=n.id ORDER BY page.distance,page.id,n.cutoff_at,n.menu_id`,
     [...values, limit + 1, offset],
   );
-  const slots = await deliverySlots([
-    ...new Set(data.map((r) => r.schedule_id).filter(Boolean)),
-  ] as string[]);
+  const slots = await deliverySlots(
+    [...new Set(data.map((r) => r.schedule_id).filter(Boolean))] as string[],
+    undefined,
+    at,
+  );
   const groups = new Map<string, any[]>();
   for (const r of data) {
     if (!groups.has(r.id)) groups.set(r.id, []);
@@ -185,13 +183,18 @@ export async function feed(
             m.opens_at,
             m.cutoff_at,
             Boolean(m.preorder_enabled) && settings.enabled,
+            at,
           ) || "WAITING"
         : "REGULAR",
       slots: slots[m.schedule_id] || [],
     }));
     const choice = [...choices].sort(
       (a, b) =>
-        Number(a.mode === "WAITING") - Number(b.mode === "WAITING") ||
+        ({ REGULAR: 0, PREORDER: 1, WAITING: 2 })[a.mode] -
+          { REGULAR: 0, PREORDER: 1, WAITING: 2 }[b.mode] ||
+        (a.mode === "REGULAR"
+          ? Date.parse(a.cutoffAt) - Date.parse(b.cutoffAt)
+          : 0) ||
         a.price - b.price,
     )[0];
     return {
@@ -209,6 +212,7 @@ export async function feed(
       prepMinutes: r.prep_minutes,
       liked: Boolean(r.liked),
       ...choice,
+      price: choice.price,
       options: choices,
     };
   });
@@ -241,7 +245,20 @@ export async function feed(
   }>("SELECT * FROM meal_settings ORDER BY sort_order");
   const publishedCutoffs = await rows<{ meal_id: string; cutoff_at: string }>(
     "SELECT s.meal_id,MAX(s.cutoff_at) cutoff_at FROM preorder_meals s JOIN kitchen_sessions k ON k.id=s.session_id WHERE k.service_date=? AND s.state='published' GROUP BY s.meal_id",
-    [date],
+    [day === "tomorrow" ? nextServiceDate(at) : today],
+  );
+  const categoryScope = catalogScope(day, at, settings.enabled);
+  const mealAvailability = await rows<{
+    meal_id: MealId;
+    service_date: string;
+  }>(
+    `WITH clock AS (SELECT CAST(? AS DATETIME(3)) now_at)
+    SELECT DISTINCT m.meal_id,k.service_date FROM clock CROSS JOIN daily_menu m JOIN kitchen_sessions k ON k.id=m.session_id
+    JOIN products p ON p.id=m.product_id JOIN chefs c ON c.id=p.chef_id JOIN users u ON u.id=c.user_id
+    JOIN meal_settings ms ON ms.id=m.meal_id LEFT JOIN preorder_meals sm ON sm.session_id=k.id AND sm.meal_id=m.meal_id
+    WHERE c.status='approved' AND u.active=TRUE AND p.active=TRUE AND ${AVAILABLE_MENU_SQL} AND ${categoryScope.sql}
+    AND 6371*ACOS(LEAST(1,GREATEST(-1,COS(RADIANS(?))*COS(RADIANS(c.lat))*COS(RADIANS(c.lng)-RADIANS(?))+SIN(RADIANS(?))*SIN(RADIANS(c.lat)))))<=c.radius_km`,
+    [now, ...categoryScope.values, location.lat, location.lng, location.lat],
   );
   const campaign =
     (
@@ -253,32 +270,33 @@ export async function feed(
   return {
     dishes,
     chefs,
-    serviceDate: date,
+    serviceDate: today,
     meals: meals.map((m) => {
+      const currentEnd = cutoffAt(today, m.cutoff_time, m.day_offset);
       const published = publishedCutoffs.find((s) => s.meal_id === m.id);
-      const end = new Date(
+      const cutoff = new Date(
         Math.max(
-          cutoffAt(date, m.cutoff_time, m.day_offset).getTime(),
+          currentEnd.getTime(),
           published ? parseUTC(published.cutoff_at).getTime() : 0,
         ),
       );
       return {
         id: m.id,
         name: m.name,
-        cutoff: end.toLocaleTimeString("en-GB", {
-          timeZone: "Asia/Ho_Chi_Minh",
-          hour: "2-digit",
-          minute: "2-digit",
-        }),
-        cutoffAt: end.toISOString(),
-        disabled: end.getTime() <= Date.now(),
+        cutoff: m.cutoff_time,
+        cutoffAt: cutoff.toISOString(),
+        disabled: !mealAvailability.some((row) => row.meal_id === m.id),
+        preorder: mealAvailability.some(
+          (row) =>
+            row.meal_id === m.id && row.service_date === nextServiceDate(at),
+        ),
       };
     }),
     campaign,
     banners: await rows(
       "SELECT id,title,body,image_url,href FROM banners WHERE active=TRUE ORDER BY sort_order",
     ),
-    serverNow: new Date().toISOString(),
+    serverNow: at.toISOString(),
     hasMore,
     cursor: hasMore ? offset + limit : null,
   };

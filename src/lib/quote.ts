@@ -1,3 +1,4 @@
+import { ensureAutomaticDeliverySlots } from "./automatic-delivery";
 import { ensurePreorderSchema } from "./preorder-schema";
 import { validateOrderMenu } from "./preorders";
 import type { DeliverySelection } from "./preorder-domain";
@@ -15,6 +16,7 @@ export async function quoteOrder(
   },
 ) {
   await ensurePreorderSchema();
+  await ensureAutomaticDeliverySlots();
   let delivery: Awaited<ReturnType<typeof validateOrderMenu>> = null;
   let chefId = "",
     mealId = "",

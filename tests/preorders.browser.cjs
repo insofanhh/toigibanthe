@@ -16,9 +16,10 @@ const slots = [
   {
     id: "slot-lunch",
     startsAt: at("11:00"),
-    endsAt: at("11:30"),
-    capacity: 10,
-    remaining: 9,
+    endsAt: at("12:00"),
+    capacity: 0,
+    remaining: 0,
+    automatic: true,
     enabled: true,
   },
   {
@@ -84,6 +85,25 @@ const dish = {
   ...options[0],
   options,
 };
+const legacy = {
+  ...options[0],
+  menuId: "menu-today",
+  scheduleId: undefined,
+  opensAt: undefined,
+  cancelBefore: undefined,
+  meal: "late",
+  serviceDate: today,
+  mode: "REGULAR",
+  cutoffAt: new Date(Date.now() + 3 * 3600000).toISOString(),
+  slots: [],
+  price: 27000,
+};
+dish.options = [legacy, ...options];
+const newTomorrow = new Date(tomorrow);
+newTomorrow.setUTCDate(newTomorrow.getUTCDate() + 1);
+const newDate = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Asia/Ho_Chi_Minh",
+}).format(newTomorrow);
 const meals = [
   {
     id: "breakfast",
@@ -160,12 +180,16 @@ const user = {
       console.error("Page error:", e.message);
     });
     page.on("console", (m) => {
-      if (m.type() === "error")
+      if (m.type() === "error" && !m.text().includes("WebSocket connection"))
         console.error("Browser error:", m.text().slice(0, 200));
     });
     let role = "user",
       quoted = null,
-      savedSchedule = null;
+      savedSchedule = null,
+      savedSchedules = new Map(),
+      savedMenu = null,
+      mockNow = new Date().toISOString(),
+      catalogHidden = false;
     await page.addInitScript(() => {
       localStorage.setItem(
         "tgbd-location",
@@ -193,6 +217,7 @@ const user = {
               ? { id: "chef-fixture", name: "Bếp Bình Anh", status: "approved" }
               : null,
         };
+      else if (path === "/api/clock") data = { serverNow: mockNow };
       else if (path === "/api/home-popups")
         data = {
           settings: {
@@ -213,7 +238,22 @@ const user = {
       else if (path === "/api/push/config") data = { configured: false };
       else if (path === "/api/catalog")
         data = {
-          dishes: url.searchParams.get("day") === "tomorrow" ? [dish] : [],
+          dishes: catalogHidden
+            ? []
+            : [
+                {
+                  ...dish,
+                  options: dish.options.map((o) => ({
+                    ...o,
+                    mode:
+                      o.serviceDate === date && mockNow >= at("00:00")
+                        ? mockNow < o.opensAt
+                          ? "WAITING"
+                          : "REGULAR"
+                        : o.mode,
+                  })),
+                },
+              ],
           chefs: [],
           meals,
           campaign: null,
@@ -236,7 +276,7 @@ const user = {
         };
       } else if (path === "/api/chef")
         data = {
-          date,
+          date: url.searchParams.get("date") || today,
           chef: {
             id: "chef-fixture",
             name: "Bếp Bình Anh",
@@ -244,17 +284,20 @@ const user = {
             account_no: "0000000000",
           },
           products: [{ id: dish.id, name: dish.name, active: 1 }],
-          menu: [
-            {
-              id: "menu-lunch",
-              product_id: dish.id,
-              meal_id: "lunch",
-              stock: 8,
-              price: 30000,
-              enabled: 1,
-              name: dish.name,
-            },
-          ],
+          menu:
+            url.searchParams.get("date") === newDate
+              ? []
+              : [
+                  {
+                    id: "menu-lunch",
+                    product_id: dish.id,
+                    meal_id: "lunch",
+                    stock: 8,
+                    price: 30000,
+                    enabled: 1,
+                    name: dish.name,
+                  },
+                ],
           meals: meals.map((m) => ({
             ...m,
             cutoff_time: m.cutoff,
@@ -264,12 +307,33 @@ const user = {
           session: null,
           campaign: null,
         };
-      else if (path === "/api/chef/orders") data = { orders: [] };
+      else if (path === "/api/chef/menu") {
+        savedMenu = request.postDataJSON();
+        data = { ok: true };
+      } else if (path === "/api/chef/orders") data = { orders: [] };
       else if (path === "/api/chef/schedules") {
         if (request.method() === "POST") {
           savedSchedule = request.postDataJSON();
+          savedSchedules.set(
+            savedSchedule.date + savedSchedule.mealId,
+            savedSchedule,
+          );
           data = { ok: true };
-        } else data = { date, settings, schedules: [], summary: [] };
+        } else {
+          const requestedDate = url.searchParams.get("date");
+          data = {
+            date: requestedDate,
+            settings,
+            schedules: [...savedSchedules.values()]
+              .filter((s) => s.date === requestedDate)
+              .map((s) => ({
+                meal_id: s.mealId,
+                state: s.state,
+                preorder_enabled: s.preorderEnabled,
+              })),
+            summary: [],
+          };
+        }
       }
       await route.fulfill({
         status: 200,
@@ -277,7 +341,7 @@ const user = {
         body: JSON.stringify(data),
       });
     });
-    await page.goto(base + "/?day=tomorrow");
+    await page.goto(base + "/");
     await page
       .locator(".dish-card")
       .first()
@@ -291,9 +355,75 @@ const user = {
       2,
       "one card per distinct product per section, not one per meal",
     ); // Near + recommended sections.
+    assert.equal(
+      await page.locator(".day-selector").count(),
+      0,
+      "home has no day tabs",
+    );
+    const near = page.locator(".section").filter({
+      has: page.getByRole("heading", { name: "Gần bạn", exact: true }),
+    });
+    assert.equal(
+      await near.locator(".dish-card").count(),
+      1,
+      "same product is one card across today/tomorrow",
+    );
+    catalogHidden = true;
+    await page.evaluate(() =>
+      window.dispatchEvent(new CustomEvent("tgbd:catalog-changed")),
+    );
+    await page.waitForFunction(
+      () => document.querySelectorAll(".dish-card").length === 0,
+    );
+    catalogHidden = false;
+    await page.evaluate(() =>
+      window.dispatchEvent(new CustomEvent("tgbd:catalog-changed")),
+    );
+    await page.locator(".dish-card").first().waitFor();
     await page.locator(".dish-card .add-button").first().click();
+    await page.getByText("Đã thêm vào giỏ", { exact: true }).waitFor();
+    await page
+      .waitForFunction(
+        () =>
+          JSON.parse(localStorage.getItem("tgbd-cart") || "[]").length === 1,
+      )
+      .catch(async (error) => {
+        console.log("Cart action failed at", page.url());
+        console.log((await page.locator("body").innerText()).slice(-2200));
+        throw error;
+      });
+    assert.equal(
+      await page.getByRole("dialog").count(),
+      0,
+      "today adds directly without a schedule chooser",
+    );
+    const normalCart = await page.evaluate(() =>
+      JSON.parse(localStorage.getItem("tgbd-cart")),
+    );
+    assert.equal(normalCart[0].dish.mode, "REGULAR");
+    assert.equal(normalCart[0].dish.deliverySlotId, undefined);
+    await page.goto(base + "/checkout");
+    await page
+      .getByRole("button", { name: "Tạo đơn & xem thanh toán" })
+      .waitFor();
+    assert.equal(
+      await page.getByLabel("Khung giờ giao", { exact: true }).count(),
+      0,
+    );
+    await page.goto(base + "/dishes/" + dish.id);
+    await page.getByRole("button", { name: "Đặt trước", exact: true }).click();
     const dialog = page.getByRole("dialog");
     await dialog.waitFor();
+    assert.equal(
+      await dialog.getByRole("heading", { name: /Hôm nay/ }).count(),
+      0,
+      "preorders only show tomorrow",
+    );
+    await dialog
+      .getByRole("heading", {
+        name: "Đặt trước · Ngày mai · " + date.split("-").reverse().join("/"),
+      })
+      .waitFor();
     await dialog.getByText("Bữa sáng", { exact: true }).waitFor();
     await dialog.getByText("Bữa trưa", { exact: true }).waitFor();
     assert.equal(
@@ -306,6 +436,7 @@ const user = {
       path: ".local/preorders-check/slots-mobile.png",
       fullPage: true,
     });
+    page.once("dialog", (prompt) => prompt.accept());
     await dialog.getByRole("button", { name: /Đặt trước ·/ }).click();
     const cart = await page.evaluate(() =>
       JSON.parse(localStorage.getItem("tgbd-cart")),
@@ -343,25 +474,101 @@ const user = {
       fullPage: true,
     });
     role = "chef";
+    await page.goto(base + "/chef?tab=menu&day=today");
+    await page.getByRole("button", { name: "Thêm món vào bữa" }).click();
+    const todayForm = page.locator(".menu-product-form");
+    await todayForm
+      .getByRole("checkbox", {
+        name: "Cho phép đặt trước món này vào ngày mai",
+      })
+      .check();
+    await todayForm.getByRole("button", { name: "Lưu vào 1 bữa" }).click();
+    await todayForm.waitFor({ state: "detached" });
+    assert.equal(savedMenu.allowPreorderTomorrow, true);
+    assert.equal(savedMenu.date, today);
     await page.goto(base + "/chef?tab=menu&day=tomorrow");
     await page
-      .getByText("Lịch giao · " + date.split("-").reverse().join("/"), {
-        exact: false,
-      })
+      .getByRole("button", { name: "Đăng bữa trưa", exact: true })
       .waitFor();
-    const editor = page
-      .locator(".meal-schedule-editor")
-      .filter({ hasText: "Bữa trưa" });
-    await editor.locator("summary").click();
-    await editor.getByRole("button", { name: "Thêm khung giao" }).click();
-    await editor.locator("select").selectOption("published");
-    await editor
-      .getByRole("button", { name: "Lưu lịch bữa", exact: true })
+    assert.equal(
+      await page.locator(".schedule-settings, .meal-schedule-editor").count(),
+      0,
+    );
+    assert.equal(await page.getByText("Bản nháp", { exact: true }).count(), 0);
+    assert.equal(
+      await page
+        .getByRole("button", { name: "Đăng bữa sáng", exact: true })
+        .count(),
+      0,
+      "empty meals do not show publication controls",
+    );
+    await page.getByRole("button", { name: "Thêm món vào bữa" }).click();
+    const menuForm = page.locator(".menu-product-form");
+    await menuForm
+      .getByRole("checkbox", { name: "Bữa sáng", exact: true })
+      .uncheck();
+    assert.equal(
+      await menuForm
+        .getByRole("button", { name: "Lưu vào 0 bữa" })
+        .isDisabled(),
+      true,
+    );
+    await menuForm
+      .getByRole("checkbox", { name: "Bữa sáng", exact: true })
+      .check();
+    await menuForm
+      .getByRole("checkbox", { name: "Bữa trưa", exact: true })
+      .check();
+    await menuForm.getByLabel("Số suất bữa sáng", { exact: true }).fill("6");
+    await menuForm.getByLabel("Số suất bữa trưa", { exact: true }).fill("9");
+    await page.screenshot({
+      path: ".local/preorders-check/multi-meal-mobile.png",
+      fullPage: true,
+    });
+    await menuForm.getByRole("button", { name: "Lưu vào 2 bữa" }).click();
+    await menuForm.waitFor({ state: "detached" });
+    assert.equal(savedMenu.date, date);
+    assert.equal(savedMenu.meals.length, 2);
+    assert.equal(
+      savedMenu.meals.find((m) => m.mealId === "breakfast").stock,
+      6,
+    );
+    assert.equal(savedMenu.meals.find((m) => m.mealId === "lunch").stock, 9);
+    assert.equal(
+      await page.getByRole("button", { name: "Thêm khung giao" }).count(),
+      0,
+    );
+    assert.equal(
+      await page.getByLabel("Tối đa đơn", { exact: true }).count(),
+      0,
+    );
+    await page
+      .getByRole("button", { name: "Đăng bữa trưa", exact: true })
       .click();
-    await page.getByText("Đã lưu lịch bữa.", { exact: true }).waitFor();
+    await page
+      .getByRole("button", { name: "Tạm dừng bữa trưa", exact: true })
+      .waitFor();
     assert.equal(savedSchedule.date, date);
     assert.equal(savedSchedule.state, "published");
-    assert.equal(savedSchedule.slots.length, 1);
+    assert.equal(savedSchedule.preorderEnabled, true);
+    assert.equal(
+      savedSchedule.slots,
+      undefined,
+      "chef does not configure delivery slots",
+    );
+    await page
+      .getByRole("button", { name: "Tạm dừng bữa trưa", exact: true })
+      .click();
+    await page
+      .getByRole("button", { name: "Đăng bữa trưa", exact: true })
+      .waitFor();
+    assert.equal(savedSchedule.state, "paused");
+    await page
+      .getByRole("button", { name: "Đăng bữa trưa", exact: true })
+      .click();
+    await page
+      .getByRole("button", { name: "Tạm dừng bữa trưa", exact: true })
+      .waitFor();
     const chefLayout = await page.evaluate(() => ({
       width: innerWidth,
       scroll: document.documentElement.scrollWidth,
@@ -374,6 +581,86 @@ const user = {
       path: ".local/preorders-check/chef-mobile.png",
       fullPage: true,
     });
+    // Keep the open menu form bound to its original date at midnight.
+    await page.getByRole("button", { name: "Thêm món vào bữa" }).click();
+    await page
+      .locator(".menu-product-form")
+      .getByLabel("Số suất bữa sáng", { exact: true })
+      .fill("17");
+    mockNow = at("00:00");
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await page.waitForFunction(
+      (d) =>
+        [...document.querySelectorAll("p.schedule-date")].some((p) =>
+          p.textContent.includes(d),
+        ),
+      newDate.split("-").reverse().join("/"),
+    );
+    assert.equal(
+      await page
+        .locator(".menu-product-form")
+        .getByLabel("Số suất bữa sáng", { exact: true })
+        .inputValue(),
+      "17",
+    );
+    await page
+      .getByText("Thực đơn đang sửa thuộc ngày", { exact: false })
+      .waitFor();
+    assert.equal(
+      await page.locator(".meal-publication").count(),
+      0,
+      "no publication controls leak into the new empty tomorrow",
+    );
+    await page
+      .locator(".menu-product-form")
+      .getByRole("button", { name: "Lưu vào 1 bữa" })
+      .click();
+    await page.locator(".menu-product-form").waitFor({ state: "detached" });
+    assert.equal(
+      savedMenu.date,
+      date,
+      "dirty form saves original service date after rollover",
+    );
+    assert.equal(
+      await page.locator(".menu-item").count(),
+      0,
+      "new tomorrow starts empty",
+    );
+    await page
+      .locator(".day-selector")
+      .getByRole("link", { name: "Hôm nay", exact: true })
+      .click();
+    await page.locator(".menu-item").first().waitFor();
+    assert.equal(
+      await page.locator(".menu-item h3").first().innerText(),
+      dish.name,
+      "former tomorrow is now today's menu",
+    );
+    mockNow = at("09:05");
+    role = "user";
+    await page.goto(base + "/checkout");
+    await page
+      .getByRole("button", { name: "Xác nhận lịch giao hôm nay" })
+      .waitFor();
+    await page
+      .getByRole("button", { name: "Xác nhận lịch giao hôm nay" })
+      .click();
+    await page
+      .getByRole("button", { name: "Tạo đơn & xem thanh toán" })
+      .waitFor();
+    assert.equal(
+      await page.getByLabel("Khung giờ giao", { exact: true }).count(),
+      0,
+      "confirmed today cart has no delivery window",
+    );
+    await page.waitForFunction(
+      () => !document.querySelector('.summary button[type="submit"]')?.disabled,
+    );
+    assert.equal(
+      quoted.expectedPreorder,
+      false,
+      "rollover requires explicit confirmation before normal checkout",
+    );
     assert.deepEqual(errors, []);
     console.log(
       "PASS: merged dish UI, grouped slots, full-slot disabled, fixed tomorrow date, cart/quote snapshot, chef publishing and mobile layout.",

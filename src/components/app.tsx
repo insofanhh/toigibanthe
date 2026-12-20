@@ -1,11 +1,13 @@
 "use client";
+import { deliverySlotAvailable } from "@/lib/preorder-domain";
+import {
+  catalogLabel,
+  regularDish,
+  menuOptionMode,
+} from "@/lib/menu-availability";
 import { MenuChoice, ScheduleSummary, dishHref } from "./menu-choice";
 import { useCatalogClock } from "./catalog-clock";
-import {
-  deliveryTime,
-  displayServiceDate,
-  nextServiceDate,
-} from "@/lib/preorder-domain";
+import { deliveryTime, displayServiceDate } from "@/lib/preorder-domain";
 import { serviceDate, parseUTC } from "@/lib/domain";
 import { AnimatedValue } from "./animated-value";
 import { AppIcon, BrandSymbol } from "./brand-symbol";
@@ -706,13 +708,7 @@ function SearchBox({ initial = "" }: { initial?: string }) {
     </form>
   );
 }
-function Meals({
-  meals,
-  day = "today",
-}: {
-  meals: Feed["meals"];
-  day?: string;
-}) {
+function Meals({ meals }: { meals: Feed["meals"] }) {
   const icons = { breakfast: Sunrise, lunch: Sun, dinner: Sunset, late: Moon };
   return (
     <div className="meal-grid">
@@ -720,7 +716,7 @@ function Meals({
         const Icon = icons[m.id];
         return (
           <Link
-            href={m.disabled ? "#" : "/meal/" + m.id + "?day=" + day}
+            href={m.disabled ? "#" : "/meal/" + m.id}
             key={m.id}
             className={`meal ${m.disabled ? "disabled" : ""}`}
             aria-disabled={m.disabled}
@@ -734,7 +730,11 @@ function Meals({
             <span>
               {m.name}
               <small>
-                {m.disabled ? "Đã hết giờ nhận" : `Nhận đến ${m.cutoff}`}
+                {m.disabled
+                  ? "Chưa có món nhận đặt"
+                  : m.preorder
+                    ? "Có món đặt trước"
+                    : `Nhận đến ${m.cutoff}`}
               </small>
             </span>
           </Link>
@@ -778,10 +778,11 @@ export function DishCard({
   dish: Dish;
   eager?: boolean;
 }) {
-  const { user, toast, add, refresh } = useApp(),
+  const { user, toast, add, refresh, serverNow } = useApp(),
+    router = useRouter(),
     [liked, setLiked] = useState(dish.liked),
-    [busy, setBusy] = useState(false),
-    [choosing, setChoosing] = useState(false);
+    [busy, setBusy] = useState(false);
+  const availability = catalogLabel(dish.options || []);
   useEffect(() => setLiked(dish.liked), [dish.liked]);
   async function like() {
     if (!user) {
@@ -860,7 +861,7 @@ export function DishCard({
           </span>
           <span className="dot">·</span>
           <span>
-            {dish.mode === "PREORDER" ? (
+            {availability.preorder && !availability.regular ? (
               "Ngày mai"
             ) : (
               <>
@@ -869,10 +870,11 @@ export function DishCard({
             )}
           </span>
         </div>
-        {dish.mode === "PREORDER" && (
-          <span className="status preorder-tag">
-            Đặt trước ·{" "}
-            {dish.serviceDate && displayServiceDate(dish.serviceDate)}
+        {dish.options && (
+          <span
+            className={`status ${availability.preorder ? "preorder-tag" : ""}`}
+          >
+            {availability.label}
           </span>
         )}
         {dish.options && dish.options.length > 1 && (
@@ -885,9 +887,10 @@ export function DishCard({
         <div className="dish-bottom">
           <div>
             <strong>
-              {dish.options?.some((o) => o.price !== dish.price) && (
-                <small>Từ </small>
-              )}
+              {!availability.regular &&
+                dish.options?.some((o) => o.price !== dish.price) && (
+                  <small>Từ </small>
+                )}
               <AnimatedValue>{money(dish.price)}</AnimatedValue>
             </strong>
             {dish.price < dish.originalPrice && (
@@ -898,22 +901,17 @@ export function DishCard({
           </div>
           <button
             className="add-button"
-            onClick={() =>
-              dish.scheduleId || (dish.options?.length || 0) > 1
-                ? setChoosing(true)
-                : add(dish)
-            }
-            aria-label={"Thêm " + dish.name}
+            onClick={() => {
+              const current = regularDish(dish, new Date(serverNow()));
+              if (current) add(current);
+              else router.push(dishHref(dish));
+            }}
+            aria-label={availability.action + " " + dish.name}
           >
             <Plus size={18} />
           </button>
         </div>
       </div>
-      <MenuChoice
-        dish={dish}
-        open={choosing}
-        onClose={() => setChoosing(false)}
-      />
     </article>
   );
 }
@@ -953,20 +951,12 @@ function ChefCards({ chefs }: { chefs: Feed["chefs"] }) {
   );
 }
 function Home() {
-  const params = useSearchParams();
-  const day = params.get("day") === "tomorrow" ? "tomorrow" : "today";
   const { location, storageReady, revision, setLocationOpen } = useApp(),
-    { data, error, loading, reload } = useLoad<Feed>(
-      feedPath(location, "&day=" + day),
-      [revision],
-    ),
-    { data: tomorrow, reload: reloadTomorrow } = useLoad<Feed>(
-      day === "today" ? feedPath(location, "&day=tomorrow&limit=10") : null,
-      [revision],
-    ),
+    { data, error, loading, reload } = useLoad<Feed>(feedPath(location), [
+      revision,
+    ]),
     router = useRouter();
   useCatalogClock(data, reload);
-  useCatalogClock(tomorrow, reloadTomorrow);
   const recommended = data
     ? [...data.dishes]
         .sort(
@@ -1057,34 +1047,11 @@ function Home() {
                   )}
                 </Link>
               )}
-              <div
-                className="order-filters day-selector"
-                aria-label="Ngày phục vụ"
-              >
-                <Link
-                  href="/?day=today"
-                  className={day === "today" ? "active" : ""}
-                  scroll={false}
-                >
-                  Hôm nay
-                </Link>
-                <Link
-                  href="/?day=tomorrow"
-                  className={day === "tomorrow" ? "active" : ""}
-                  scroll={false}
-                >
-                  Ngày mai
-                </Link>
-              </div>
-              <Meals meals={data.meals} day={day} />
+              <Meals meals={data.meals} />
               <Section
                 title="Gần bạn"
-                subtitle={
-                  day === "tomorrow"
-                    ? "Đặt trước cho ngày mai, chọn khung giao khi đặt"
-                    : "Các món đang nhận đặt trong khu vực"
-                }
-                href={"/nearby?day=" + day}
+                subtitle="Món đang bán và nhận đặt trước trong khu vực"
+                href="/nearby"
               >
                 {data.dishes.length ? (
                   <div className="dish-scroll">
@@ -1099,24 +1066,12 @@ function Home() {
                   />
                 )}
               </Section>
-              {day === "today" && Boolean(tomorrow?.dishes.length) && (
-                <Section
-                  title="Đặt trước cho ngày mai"
-                  href="/nearby?day=tomorrow"
-                >
-                  <div className="dish-scroll">
-                    {tomorrow!.dishes.map((d) => (
-                      <DishCard key={d.id} dish={d} />
-                    ))}
-                  </div>
-                </Section>
-              )}
               {data.campaign &&
                 data.dishes.some((d) => d.price < d.originalPrice) && (
                   <Section
                     title="Giảm giá"
                     subtitle={data.campaign.name}
-                    href={"/offers?day=" + day}
+                    href="/offers"
                   >
                     <div className="dish-scroll">
                       {data.dishes
@@ -1132,7 +1087,7 @@ function Home() {
                 <Section
                   title="Nên thử"
                   subtitle="Được đánh giá tốt từ những đơn đã hoàn thành"
-                  href={"/recommended?day=" + day}
+                  href="/recommended"
                 >
                   <div className="dish-scroll">
                     {recommended.map((d, index) => (
@@ -1145,7 +1100,7 @@ function Home() {
                 <Section
                   title="Gợi ý chef"
                   subtitle="Các bếp đang nhận đơn gần khu vực của bạn"
-                  href={"/chefs?day=" + day}
+                  href="/chefs"
                 >
                   <ChefCards
                     chefs={[...data.chefs]
@@ -1177,8 +1132,7 @@ function DishList({ path }: { path: string }) {
   const pagination = useRef<AbortController | null>(null);
   const meal = path.startsWith("/meal/") ? path.split("/")[2] : "",
     query = params.get("q") || "",
-    day = params.get("day") === "tomorrow" ? "tomorrow" : "today",
-    extra = `&day=${day}&limit=20${meal ? "&meal=" + meal : ""}${path === "/offers" ? "&sale=true" : ""}${query ? "&q=" + encodeURIComponent(query) : ""}`;
+    extra = `&limit=20${meal ? "&meal=" + meal : ""}${path === "/offers" ? "&sale=true" : ""}${query ? "&q=" + encodeURIComponent(query) : ""}`;
   const { data, error, loading, reload } = useLoad<Feed>(
     feedPath(location, extra),
     [revision],
@@ -1323,11 +1277,10 @@ function DishList({ path }: { path: string }) {
 function DishDetail({ id }: { id: string }) {
   const params = useSearchParams(),
     menuId = params.get("menu"),
-    day = params.get("day") === "tomorrow" ? "tomorrow" : "today",
     [choosing, setChoosing] = useState(false),
-    { location, revision, add, user } = useApp(),
+    { location, revision, add, user, serverNow } = useApp(),
     { data, error, loading, reload } = useLoad<Feed>(
-      feedPath(location, "&day=" + day + "&product=" + encodeURIComponent(id)),
+      feedPath(location, "&product=" + encodeURIComponent(id)),
       [revision],
     );
   const d = data?.dishes.find(
@@ -1367,6 +1320,10 @@ function DishDetail({ id }: { id: string }) {
         </Link>
       </Empty>
     );
+  const current = regularDish(d, new Date(serverNow()), menuId || undefined);
+  const hasPreorder = d.options?.some(
+    (o) => menuOptionMode(o, new Date(serverNow())) === "PREORDER",
+  );
   return (
     <>
       <PageTitle title={d.name} back />
@@ -1398,8 +1355,11 @@ function DishDetail({ id }: { id: string }) {
             </span>
           </div>
           <div className="detail-price">
-            <AnimatedValue>{money(d.price)}</AnimatedValue>
-            {d.price < d.originalPrice && (
+            {!current && d.options?.some((o) => o.price !== d.price) && (
+              <small>Từ </small>
+            )}
+            <AnimatedValue>{money(current?.price ?? d.price)}</AnimatedValue>
+            {(current?.price ?? d.price) < d.originalPrice && (
               <del>
                 <AnimatedValue>{money(d.originalPrice)}</AnimatedValue>
               </del>
@@ -1411,9 +1371,22 @@ function DishDetail({ id }: { id: string }) {
               <Clock size={15} /> <AnimatedValue>{d.prepMinutes}</AnimatedValue>{" "}
               phút chuẩn bị
             </span>
-            <span>{MEAL_NAMES[d.meal]}</span>
             <span>
-              Còn <AnimatedValue>{d.stock}</AnimatedValue> suất
+              {current
+                ? MEAL_NAMES[current.meal]
+                : hasPreorder
+                  ? "Đặt trước ngày mai"
+                  : "Chưa mở bán"}
+            </span>
+            <span>
+              {!current && (d.options?.length || 0) > 1 ? (
+                "Chọn bữa để xem số suất"
+              ) : (
+                <>
+                  Còn <AnimatedValue>{current?.stock ?? d.stock}</AnimatedValue>{" "}
+                  suất
+                </>
+              )}
             </span>
           </div>
           <h3>Thành phần & lưu ý</h3>
@@ -1426,16 +1399,29 @@ function DishDetail({ id }: { id: string }) {
               )}
             </p>
           )}
-          <Button
-            onClick={() =>
-              d.scheduleId || (d.options?.length || 0) > 1
-                ? setChoosing(true)
-                : add(d)
-            }
-          >
-            <Plus size={18} />{" "}
-            {d.mode === "PREORDER" ? "Đặt trước" : "Thêm vào giỏ"}
-          </Button>
+          <div className="dish-order-actions">
+            <Button
+              disabled={!current}
+              onClick={() => {
+                const available = regularDish(
+                  d,
+                  new Date(serverNow()),
+                  menuId || undefined,
+                );
+                if (available) add(available);
+              }}
+            >
+              <Plus size={18} /> Thêm vào giỏ
+            </Button>
+            {hasPreorder && (
+              <Button
+                secondary={Boolean(current)}
+                onClick={() => setChoosing(true)}
+              >
+                <Clock size={18} /> Đặt trước
+              </Button>
+            )}
+          </div>
           <MenuChoice
             dish={d}
             open={choosing}
@@ -1450,16 +1436,11 @@ function DishDetail({ id }: { id: string }) {
   );
 }
 function Chefs({ id }: { id?: string }) {
-  const params = useSearchParams();
-  const day = params.get("day") === "tomorrow" ? "tomorrow" : "today";
   const { location } = useApp(),
     { data, error } = useLoad<Feed>(
       feedPath(
         location,
-        "&day=" +
-          day +
-          "&limit=100" +
-          (id ? "&chef=" + encodeURIComponent(id) : ""),
+        "&limit=100" + (id ? "&chef=" + encodeURIComponent(id) : ""),
       ),
     ),
     { data: profile } = useLoad(id ? "chefs/" + id : null);
@@ -1587,7 +1568,7 @@ function Favorites() {
   );
 }
 function Orders() {
-  const { user, revision, location } = useApp(),
+  const { user, revision, location, serverDate } = useApp(),
     { data, error } = useLoad(user ? "orders" : null, [revision]),
     { data: feed } = useLoad<Feed>(feedPath(location, "&limit=20"), [revision]);
   if (!user) return <NeedLogin />;
@@ -1595,7 +1576,7 @@ function Orders() {
     data?.orders.filter(
       (o: any) =>
         o.was_preorder &&
-        o.service_date > serviceDate() &&
+        o.service_date > serverDate &&
         !["COMPLETED", "CANCELLED", "EXPIRED", "REJECTED"].includes(o.status),
     ) || [];
   const current =
@@ -1603,7 +1584,7 @@ function Orders() {
         (o: any) =>
           !["COMPLETED", "CANCELLED", "EXPIRED", "REJECTED"].includes(
             o.status,
-          ) && !(o.was_preorder && o.service_date > serviceDate()),
+          ) && !(o.was_preorder && o.service_date > serverDate),
       ) || [],
     history =
       data?.orders.filter((o: any) =>
@@ -2389,6 +2370,9 @@ function Checkout() {
       clearCart,
       setDeliverySlot,
       revision,
+      serverDate,
+      serverNow,
+      confirmCartToday,
     } = useApp(),
     router = useRouter(),
     [busy, setBusy] = useState(false),
@@ -2406,15 +2390,14 @@ function Checkout() {
     [quoteError, setQuoteError] = useState(""),
     [quoteRevision, setQuoteRevision] = useState(0);
   const firstDish = cart[0]?.dish;
+  const deliveryCalendarDate = firstDish?.deliveryStartsAt
+    ? serviceDate(parseUTC(firstDish.deliveryStartsAt))
+    : firstDish?.serviceDate && firstDish.serviceDate < serverDate
+      ? serverDate
+      : firstDish?.serviceDate;
   const { data: deliveryOptions } = useLoad<Feed>(
     firstDish?.scheduleId
-      ? feedPath(
-          location,
-          "&day=" +
-            (firstDish.mode === "PREORDER" ? "tomorrow" : "today") +
-            "&product=" +
-            firstDish.id,
-        )
+      ? feedPath(location, "&product=" + firstDish.id)
       : null,
     [revision],
   );
@@ -2432,10 +2415,11 @@ function Checkout() {
     deliveryOptions &&
     (!liveOption ||
       liveOption.mode === "WAITING" ||
-      !liveSlot?.enabled ||
-      liveSlot.remaining <= 0 ||
-      parseUTC(liveSlot.startsAt).getTime() <= Date.now()),
+      (liveOption.mode === "PREORDER" &&
+        (!liveSlot || !deliverySlotAvailable(liveSlot, serverNow())))),
   );
+  const rolledOver =
+    firstDish?.mode === "PREORDER" && firstDish.serviceDate === serverDate;
   const deliverySelection = {
     deliverySlotId: firstDish?.deliverySlotId,
     serviceDate: firstDish?.serviceDate,
@@ -2542,11 +2526,29 @@ function Checkout() {
       <form onSubmit={submit} className="checkout-grid">
         <div className="panel form">
           <h2>Thông tin giao hàng</h2>
+          {rolledOver && (
+            <Notice>
+              Ngày phục vụ của món đã chuyển sang hôm nay. Kiểm tra lại lịch
+              giao trước khi đặt.
+              {liveOption?.mode === "REGULAR" && !invalidDelivery && (
+                <button
+                  type="button"
+                  className="text-button"
+                  onClick={confirmCartToday}
+                >
+                  Xác nhận lịch giao hôm nay
+                </button>
+              )}
+              {liveOption?.mode === "WAITING" && (
+                <span> Bữa chưa mở bán; vui lòng quay lại đúng giờ.</span>
+              )}
+            </Notice>
+          )}
           {firstDish?.serviceDate && (
             <>
               <Field label="Ngày giao (theo thực đơn, không thể chỉnh sửa)">
                 <input
-                  value={displayServiceDate(firstDish.serviceDate)}
+                  value={displayServiceDate(deliveryCalendarDate!)}
                   readOnly
                   aria-readonly="true"
                 />
@@ -2563,7 +2565,7 @@ function Checkout() {
               )}
             </>
           )}
-          {firstDish?.scheduleId && (
+          {firstDish?.mode === "PREORDER" && !rolledOver && (
             <Field label="Khung giờ giao">
               <select
                 required
@@ -2582,14 +2584,10 @@ function Checkout() {
                   <option
                     key={slot.id}
                     value={slot.id}
-                    disabled={
-                      !slot.enabled ||
-                      slot.remaining <= 0 ||
-                      parseUTC(slot.startsAt).getTime() <= Date.now()
-                    }
+                    disabled={!deliverySlotAvailable(slot, serverNow())}
                   >
                     {deliveryTime(slot.startsAt)}–{deliveryTime(slot.endsAt)}
-                    {!slot.remaining ? " · Đã đủ đơn" : ""}
+                    {!slot.automatic && !slot.remaining ? " · Đã đủ đơn" : ""}
                     {!slot.enabled ? " · Ngừng nhận" : ""}
                   </option>
                 ))}
@@ -2719,7 +2717,12 @@ function Checkout() {
           <Button
             type="submit"
             disabled={
-              busy || !location || !quote || quoteBusy || invalidDelivery
+              busy ||
+              !location ||
+              !quote ||
+              quoteBusy ||
+              invalidDelivery ||
+              rolledOver
             }
           >
             {busy ? (

@@ -165,6 +165,7 @@ export type Feed = {
     cutoff: string;
     cutoffAt: string;
     disabled: boolean;
+    preorder?: boolean;
   }[];
   campaign: { id: string; name: string } | null;
   banners: {

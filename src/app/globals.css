@@ -1990,6 +1990,14 @@ hr {
   flex-direction: column;
   gap: 18px;
 }
+.dish-order-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.dish-order-actions .button {
+  flex: 1 1 140px;
+}
 .detail-info p {
   font-size: 13px;
   color: #7c8579;
@@ -3228,13 +3236,20 @@ hr {
 .menu-choice-dialog {
   height: auto;
   max-height: 85dvh;
+  overflow: hidden;
+}
+.menu-choice-content {
+  min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
 }
 .menu-choice-dialog > .button {
   width: 100%;
   margin-top: 18px;
+  flex-shrink: 0;
 }
-.menu-choice-dialog > .field {
+.menu-choice-content > .field {
   margin-top: 18px;
 }
 .menu-choice-meals fieldset {
@@ -3246,6 +3261,17 @@ hr {
   font-size: 14px;
   font-weight: 500;
   margin-bottom: 10px;
+}
+.menu-choice-date + .menu-choice-date {
+  margin-top: 22px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+.menu-choice-date > h3 {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--green);
+  line-height: 1.6;
 }
 .delivery-slot-options {
   display: grid;
@@ -3290,46 +3316,101 @@ hr {
   margin-top: 5px;
   line-height: 1.5;
 }
-.schedule-settings {
-  margin: 22px 0;
-}
-.schedule-settings > p {
-  margin-bottom: 16px;
-  line-height: 1.6;
-}
-.meal-schedule-editor summary {
+.chef-meal-heading {
   display: flex;
   justify-content: space-between;
-  align-items: center;
+  align-items: flex-start;
   gap: 12px;
-  cursor: pointer;
-  font-size: 14px;
+  flex-wrap: wrap;
 }
-.meal-schedule-editor > form {
-  margin-top: 16px;
+.chef-meal-heading h2 {
+  margin-bottom: 4px;
 }
-.slot-editor-list {
+.meal-publication {
+  max-width: 100%;
+  margin-left: auto;
+}
+.meal-publication-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.meal-publication .button {
+  min-height: 34px;
+  padding: 7px 10px;
+  font-size: 12px;
+}
+.meal-publication > p {
+  margin-top: 10px;
+  line-height: 1.5;
+}
+.menu-meal-choices {
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.menu-meal-choices legend {
+  padding: 0;
+  font-size: 13px;
+  margin-bottom: 8px;
+}
+.menu-meal-choices > p {
+  line-height: 1.6;
+  margin: 0 0 14px;
+}
+.menu-meal-choice {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px;
+}
+.menu-meal-choice + .menu-meal-choice {
+  margin-top: 10px;
+}
+.menu-meal-choice.selected {
+  border-color: var(--green);
+  background: var(--mint);
+}
+.menu-meal-choice.unavailable {
+  opacity: 0.55;
+}
+.menu-meal-toggle {
+  margin: 0;
+  align-items: center;
+}
+.menu-meal-toggle small {
+  display: block;
+  margin-top: 4px;
+  font-size: 11px;
+  font-weight: 300;
+  color: var(--muted);
+}
+.menu-meal-fields {
   display: grid;
-  gap: 14px;
+  gap: 12px;
+  margin-top: 14px;
 }
-.slot-editor-row {
-  display: grid;
-  grid-template-columns: 1fr 1fr 1fr auto;
-  gap: 10px;
-  align-items: end;
-  border-bottom: 1px solid var(--line);
-  padding-bottom: 12px;
+.menu-meal-fields .field {
+  min-width: 0;
 }
-.slot-editor-row .field,
+.menu-meal-fields .label-checkbox {
+  margin: 0;
+}
+.menu-preorder-option {
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.menu-preorder-option .label-checkbox {
+  margin: 0;
+}
+.menu-preorder-option p {
+  margin: 10px 0 0;
+  line-height: 1.6;
+}
 .preorder-opening-row .field {
   min-width: 0;
-}
-.slot-editor-row input {
-  width: 100%;
-  min-width: 0;
-}
-.slot-editor-row .label-checkbox {
-  margin: 0 0 12px;
 }
 .preorder-opening-row {
   display: grid;
@@ -3338,9 +3419,6 @@ hr {
   gap: 12px;
 }
 @media (max-width: 600px) {
-  .slot-editor-row {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
   .preorder-opening-row {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     border-bottom: 1px solid var(--line);

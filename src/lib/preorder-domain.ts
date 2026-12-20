@@ -31,7 +31,38 @@ export type DeliverySlot = {
   capacity: number;
   remaining: number;
   enabled: boolean;
+  automatic?: boolean;
 };
+// Zero means no per-window quota. Product stock remains the order limit.
+export const AUTOMATIC_SLOT_CAPACITY = 0;
+export function hourlyDeliveryWindows(opensAt: string, cutoffAt: string) {
+  const start = parseUTC(opensAt).getTime(),
+    end = parseUTC(cutoffAt).getTime();
+  if (
+    !Number.isFinite(start) ||
+    !Number.isFinite(end) ||
+    end <= start ||
+    end - start > 48 * 3600000
+  )
+    return [];
+  const slots: { startsAt: string; endsAt: string }[] = [];
+  for (let time = start; time < end; time += 3600000)
+    slots.push({
+      startsAt: new Date(time).toISOString(),
+      endsAt: new Date(Math.min(time + 3600000, end)).toISOString(),
+    });
+  return slots;
+}
+export function deliverySlotDeadline(slot: DeliverySlot) {
+  return slot.automatic ? slot.endsAt : slot.startsAt;
+}
+export function deliverySlotAvailable(slot: DeliverySlot, now = Date.now()) {
+  return (
+    slot.enabled &&
+    (slot.automatic || slot.remaining > 0) &&
+    parseUTC(deliverySlotDeadline(slot)).getTime() > now
+  );
+}
 export type MenuOption = {
   menuId: string;
   meal: MealId;

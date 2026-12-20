@@ -1,257 +1,110 @@
 "use client";
 import { useState } from "react";
-import { CalendarDays, Plus, Save } from "lucide-react";
+import { CalendarDays, Save, Play, Pause } from "lucide-react";
 import { Button, Field, Notice, useLoad } from "./app";
 import { post, useApp } from "./providers";
-import {
-  deliveryTime,
-  displayServiceDate,
-  type DeliverySlot,
-} from "@/lib/preorder-domain";
+import { displayServiceDate } from "@/lib/preorder-domain";
 import { money, MEAL_NAMES, type MealId } from "@/lib/domain";
 
-export function ChefScheduleSettings({
-  date,
-  onSaved,
-}: {
-  date: string;
-  onSaved: () => void;
-}) {
-  const { revision } = useApp();
-  const { data, error, reload } = useLoad(`chef/schedules?date=${date}`, [
-    revision,
-  ]);
-  if (error) return <Notice error>{error}</Notice>;
-  if (!data) return <p role="status">Đang tải lịch giao…</p>;
-  return (
-    <section className="schedule-settings">
-      <div className="dashboard-heading">
-        <h2>
-          <CalendarDays size={18} /> Lịch giao · {displayServiceDate(date)}
-        </h2>
-      </div>
-      <p className="muted small">
-        Thêm món trước, sau đó đăng từng bữa. Bữa đã đăng tự mở bán theo lịch;
-        đóng bếp hôm nay không ảnh hưởng ngày mai.
-      </p>
-      {!data.settings.enabled && (
-        <Notice>
-          Hệ thống đang tắt đặt trước mới. Các đơn đã đặt vẫn cần thực hiện.
-        </Notice>
-      )}
-      {data.settings.openings.map((meal: any) => {
-        const schedule = data.schedules.find(
-          (s: any) => s.meal_id === meal.mealId,
-        );
-        return (
-          <ChefMealSchedule
-            key={date + meal.mealId + JSON.stringify(schedule)}
-            date={date}
-            meal={meal}
-            schedule={schedule}
-            onSaved={() => {
-              reload();
-              onSaved();
-            }}
-          />
-        );
-      })}
-      {data.summary.length > 0 && (
-        <div className="panel">
-          <h3>Số suất đã thanh toán cần chuẩn bị</h3>
-          {data.summary.map((r: any, index: number) => (
-            <p key={index}>
-              {r.name} · {MEAL_NAMES[r.meal_id as MealId]}{" "}
-              <strong>{r.quantity} suất</strong>
-            </p>
-          ))}
-        </div>
-      )}
-    </section>
-  );
-}
-type SlotDraft = {
-  id?: string;
-  start: string;
-  end: string;
-  capacity: number;
-  enabled: boolean;
-};
-function ChefMealSchedule({
+export function ChefMealPublication({
   date,
   meal,
   schedule,
+  preorderAllowed,
   onSaved,
 }: {
   date: string;
-  meal: any;
-  schedule: any;
+  meal: { id: string; name: string };
+  schedule?: { state: string; preorder_enabled: boolean | number };
+  preorderAllowed: boolean;
   onSaved: () => void;
 }) {
-  const { toast, refresh } = useApp();
-  const [state, setState] = useState(schedule?.state || "draft");
-  const [preorderEnabled, setPreorderEnabled] = useState(
-    schedule ? Boolean(schedule.preorder_enabled) : true,
-  );
-  const [slots, setSlots] = useState<SlotDraft[]>(
-    schedule?.slots?.length
-      ? schedule.slots.map((s: DeliverySlot) => ({
-          id: s.id,
-          start: deliveryTime(s.startsAt),
-          end: deliveryTime(s.endsAt),
-          capacity: s.capacity,
-          enabled: s.enabled,
-        }))
-      : [],
-  );
-  const [busy, setBusy] = useState(false),
-    [error, setError] = useState("");
-  function update(index: number, patch: Partial<SlotDraft>) {
-    setSlots((old) =>
-      old.map((s, i) => (i === index ? { ...s, ...patch } : s)),
-    );
+  const { toast, refresh, serverDate } = useApp();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const tomorrow = date !== serverDate;
+  const published = schedule?.state === "published";
+  const receiving =
+    published && (!tomorrow || Boolean(schedule.preorder_enabled));
+  async function update() {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      await post("chef/schedules", {
+        date,
+        mealId: meal.id,
+        state: receiving ? "paused" : "published",
+        preorderEnabled: tomorrow
+          ? true
+          : schedule
+            ? Boolean(schedule.preorder_enabled)
+            : true,
+      });
+      toast(
+        receiving
+          ? "Đã tạm dừng nhận đơn mới cho " + meal.name.toLowerCase() + "."
+          : "Đã đăng " + meal.name.toLowerCase() + ".",
+      );
+      onSaved();
+      refresh();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
   }
   return (
-    <details className="panel meal-schedule-editor">
-      <summary>
-        <span>{meal.name}</span>
-        <span
-          className="status"
-          data-status={
-            state === "published"
-              ? "PAID"
-              : state === "paused"
-                ? "CANCELLED"
-                : "PENDING"
+    <div className="meal-publication">
+      <div className="meal-publication-actions">
+        {receiving && (
+          <span className="status" data-status="PAID">
+            Đã đăng
+          </span>
+        )}
+        {schedule?.state === "paused" && (
+          <span className="status" data-status="CANCELLED">
+            Tạm dừng
+          </span>
+        )}
+        <button
+          type="button"
+          className={receiving ? "button secondary" : "button"}
+          disabled={busy || (!receiving && tomorrow && !preorderAllowed)}
+          onClick={() => void update()}
+          aria-label={
+            (receiving ? "Tạm dừng " : "Đăng ") + meal.name.toLowerCase()
           }
         >
-          {state === "published"
-            ? "Đã đăng"
-            : state === "paused"
-              ? "Tạm dừng"
-              : "Bản nháp"}
-        </span>
-      </summary>
-      <form
-        className="form"
-        onSubmit={async (e) => {
-          e.preventDefault();
-          setBusy(true);
-          setError("");
-          try {
-            await post("chef/schedules", {
-              date,
-              mealId: meal.mealId,
-              state,
-              preorderEnabled,
-              slots,
-            });
-            toast("Đã lưu lịch bữa.");
-            onSaved();
-            refresh();
-          } catch (e) {
-            setError((e as Error).message);
-          } finally {
-            setBusy(false);
-          }
-        }}
-      >
-        <p className="muted small">
-          Mở bán {schedule ? deliveryTime(schedule.opens_at) : meal.time} · Hết
-          nhận {schedule ? deliveryTime(schedule.cutoff_at) : meal.cutoff}
-          {meal.cutoffOffset ? " ngày kế tiếp" : ""}. Giờ đã đăng được giữ cố
-          định.
+          {receiving ? <Pause size={14} /> : <Play size={14} />}
+          {busy ? "Đang lưu…" : receiving ? "Tạm dừng" : "Đăng bữa"}
+        </button>
+      </div>
+      {!preorderAllowed && tomorrow && (
+        <p className="muted small">Hệ thống đang tắt nhận đặt trước mới.</p>
+      )}
+      {error && <Notice error>{error}</Notice>}
+    </div>
+  );
+}
+
+export function ChefPreparationSummary({
+  date,
+  summary,
+}: {
+  date: string;
+  summary: { name: string; meal_id: MealId; quantity: number }[];
+}) {
+  if (!summary.length) return null;
+  return (
+    <section className="panel">
+      <h3>Số suất đã thanh toán cần chuẩn bị · {displayServiceDate(date)}</h3>
+      {summary.map((r, index) => (
+        <p key={index}>
+          {r.name} · {MEAL_NAMES[r.meal_id]} <strong>{r.quantity} suất</strong>
         </p>
-        <label className="label-checkbox">
-          <input
-            type="checkbox"
-            checked={preorderEnabled}
-            onChange={(e) => setPreorderEnabled(e.target.checked)}
-          />
-          Nhận đặt trước khi lịch này thuộc ngày mai
-        </label>
-        <div className="slot-editor-list">
-          {slots.map((s, index) => (
-            <div className="slot-editor-row" key={s.id || index}>
-              <Field label="Từ">
-                <input
-                  type="time"
-                  required
-                  value={s.start}
-                  onChange={(e) => update(index, { start: e.target.value })}
-                />
-              </Field>
-              <Field label="Đến">
-                <input
-                  type="time"
-                  required
-                  value={s.end}
-                  onChange={(e) => update(index, { end: e.target.value })}
-                />
-              </Field>
-              <Field label="Tối đa đơn">
-                <input
-                  type="number"
-                  min={1}
-                  max={1000}
-                  required
-                  value={s.capacity}
-                  onChange={(e) =>
-                    update(index, { capacity: Number(e.target.value) })
-                  }
-                />
-              </Field>
-              <label className="label-checkbox">
-                <input
-                  type="checkbox"
-                  checked={s.enabled}
-                  onChange={(e) => update(index, { enabled: e.target.checked })}
-                />
-                Nhận
-              </label>
-            </div>
-          ))}
-        </div>
-        <Button
-          secondary
-          disabled={busy || slots.length >= 24}
-          onClick={() => {
-            const start = slots.at(-1)?.end || meal.time;
-            const [h, m] = start.split(":").map(Number);
-            const endMinutes = (h * 60 + m + 30) % 1440;
-            setSlots([
-              ...slots,
-              {
-                start,
-                end:
-                  `${Math.floor(endMinutes / 60)}`.padStart(2, "0") +
-                  ":" +
-                  `${endMinutes % 60}`.padStart(2, "0"),
-                capacity: 10,
-                enabled: true,
-              },
-            ]);
-          }}
-        >
-          <Plus size={15} />
-          Thêm khung giao
-        </Button>
-        <Field label="Trạng thái">
-          <select value={state} onChange={(e) => setState(e.target.value)}>
-            <option value="draft">Bản nháp</option>
-            <option value="published">
-              Đăng thực đơn, tự mở bán theo lịch
-            </option>
-            <option value="paused">Tạm dừng nhận đơn mới</option>
-          </select>
-        </Field>
-        {error && <Notice error>{error}</Notice>}
-        <Button type="submit" disabled={busy}>
-          <Save size={16} />
-          {busy ? "Đang lưu…" : "Lưu lịch bữa"}
-        </Button>
-      </form>
-    </details>
+      ))}
+    </section>
   );
 }
 

@@ -4,23 +4,27 @@
 
 1. Chạy migration bằng `npm run db:migrate` với `DATABASE_URL` trỏ đúng database. Migration mới là `database/017_preorders.sql`, chỉ thêm bảng; không xóa dữ liệu cũ. Các entrypoint sử dụng tính năng cũng khởi tạo bảng theo cơ chế idempotent hiện có của dự án.
 2. Admin vào **Cài đặt → Đặt trước cho ngày mai**, kiểm tra giờ mở bán từng bữa (phải trước giờ hết nhận), bật nhận đặt trước và lưu. Các giá trị mặc định: sáng 06:00, trưa 09:00, tối 16:00, đêm 20:00; giờ hết nhận lấy từ cài đặt bữa đang có.
-3. Chef vào **Thực đơn → Ngày mai**, thêm món và số suất còn nhận. Có thể sao chép món hôm nay sang bản nháp; thao tác này không ghi đè món ngày mai đã có và không tự đăng.
-4. Mở phần **Lịch giao** của từng bữa, thêm các khung giao và sức chứa tối đa theo số đơn, chọn **Đăng thực đơn, tự mở bán theo lịch**, rồi lưu.
-5. User xem **Ngày mai** hoặc section **Đặt trước cho ngày mai** trên Home. Một sản phẩm được gộp các bữa thành một thẻ; chọn bữa/khung giao trước khi thêm giỏ. Ngày giao chỉ đọc và được kiểm tra lại trên server.
-6. Checkout cho đổi sang khung khác của cùng bữa; phải kiểm tra lại giá, tồn kho và chỗ trống. Không trộn bếp, ngày, bữa hoặc khung giao trong một đơn.
+3. Chef vào **Thực đơn → Ngày mai**, thêm món, chọn một hoặc nhiều bữa và nhập số suất còn nhận riêng cho từng bữa. Các bữa được lưu cùng một giao dịch; bữa không chọn vẫn giữ nguyên nếu đã có. Có thể sao chép món hôm nay sang bản nháp; thao tác này không ghi đè món ngày mai đã có và không tự đăng.
+4. Trong form món của Hôm nay, có thể tick **Cho phép đặt trước món này vào ngày mai**. Khi lưu, hệ thống tạo món trong các bữa tương ứng ở tab Ngày mai và tự đăng nhận đặt trước. Số suất của hai ngày độc lập; số suất ngày mai khởi tạo theo số vừa nhập. Món đã có ngày mai giữ nguyên số suất, giá và đơn cũ. Bỏ tick không xóa thực đơn ngày mai đã tạo; chỉnh trực tiếp trong tab Ngày mai.
+5. Bấm **Đăng bữa** ngay trong bữa đã có món; bấm **Tạm dừng** để ngừng nhận đơn mới. Không còn khối bốn thẻ bản nháp riêng hoặc form trạng thái. Chef không nhập khung giao hoặc giới hạn đơn từng khung. Hệ thống tự chia mỗi 1 giờ từ giờ mở bán đến giờ hết nhận; đoạn cuối ngắn hơn nếu cần. Ví dụ 06:00–11:00 tạo 06:00–07:00, 07:00–08:00…10:00–11:00.
+6. Home không có tab ngày. Món hôm nay và đặt trước ngày mai nằm chung trong các section; một sản phẩm của một chef chỉ có một thẻ, gộp lựa chọn của cùng sản phẩm. Thẻ có nhãn đang bán/đặt trước/cả hai; ngày giao đặt trước được cố định là ngày mai, không dùng lịch tự nhập.
+7. Món đã mở bán hôm nay thêm thẳng vào giỏ, không chọn bữa/khung giao; nếu nhiều bữa đang mở thì ưu tiên bữa hết nhận sớm nhất. Từ chi tiết món, nút **Đặt trước** chỉ mở các bữa/khung giờ ngày mai. Checkout chỉ cho đổi khung của đơn đặt trước trong cùng bữa; phải kiểm tra lại giá, tồn kho và chỗ trống. Không trộn bếp, ngày, bữa hoặc khung giao trong một đơn.
 
 ## Quy tắc
 
 - Chỉ ngày mai theo `Asia/Ho_Chi_Minh` được đặt trước. API không cho chef tạo thực đơn cách nhiều ngày.
+- Tab Hôm nay/Ngày mai chỉ còn ở quản trị chef. Sang 00:00 theo giờ Việt Nam, ngày phục vụ cũ của tab Ngày mai trở thành Hôm nay, tab Ngày mai trỏ sang ngày kế tiếp và trống nếu chưa tạo. Không sao chép hay reset tồn kho.
+- Form món đang nhập được giữ nguyên theo ngày ban đầu khi chuyển ngày; có thông báo rõ ràng, không tự lưu sang ngày mới.
 - Sang ngày mới, thực đơn trở thành hôm nay. Trước giờ mở: chờ mở bán; từ giờ mở đến giờ hết nhận: đặt thường. Chuyển chế độ được tính từ giờ server, không cần cron cập nhật trạng thái từng món.
-- Giỏ đã lưu qua nửa đêm không tự chuyển ngày. User được yêu cầu chọn lại lịch; đơn đã tạo giữ nguyên ngày và khung giao đã chốt.
-- Đặt trước và đặt thường dùng cùng `daily_menu.id`, không nhân bản/reset tồn kho lúc mở bán.
+- Giỏ đã lưu qua nửa đêm không tự chuyển ngày. Checkout báo lịch đã thuộc hôm nay và chỉ cho xác nhận lại khi đã mở bán và khung còn chỗ. Sau xác nhận, bỏ khung giờ khỏi giỏ và báo giá lại rồi mới đặt thường. Đơn đã tạo giữ nguyên ngày/khung giao, tiếp tục thanh toán tới hạn hợp lệ kể cả qua nửa đêm.
+- Đặt trước và đặt thường dùng cùng `daily_menu.id`, không nhân bản/reset tồn kho lúc mở bán. Hết suất thì ẩn lựa chọn; hết tất cả lựa chọn thì ẩn thẻ. Chef tăng số suất còn nhận sẽ hiện lại nếu còn khung giao chưa kết thúc và còn giờ nhận. Khung tự động không giới hạn số đơn riêng; số suất món quyết định khả năng đặt.
+- Lọc suất, khung giao, trạng thái bếp, ngày và giờ trước khi gộp/phân trang; bản đồ và danh mục bữa dùng cùng điều kiện. Một bữa hết giờ hôm nay vẫn có thể có món đặt trước ngày mai.
 - Mỗi bữa/ngày có lịch riêng. Bếp đóng hôm nay chỉ tạm dừng lịch hôm nay; ngày mai không bị ảnh hưởng. Tạm dừng chỉ ngừng đơn mới; đơn đã đặt vẫn phải thực hiện hoặc xử lý hủy/hoàn tiền.
-- Khung giao không chồng nhau trong cùng bữa, tối đa 2 giờ mỗi khung, kết thúc chậm nhất 3 giờ sau giờ hết nhận. Khung qua nửa đêm thuộc ngày phục vụ của bữa quẩy đêm. Không nhận thêm khi đã tới giờ bắt đầu khung.
-- Giữ suất và chỗ giao khi tạo đơn, tối đa 10 phút để thanh toán, không vượt giờ hết nhận hoặc giờ bắt đầu khung. Hết hạn/hủy trả suất và chỗ giao trong cùng transaction. Không trả suất của đơn đã kết thúc lần thứ hai.
+- Khung giao tự động dài 1 giờ, khung cuối dừng đúng giờ hết nhận. Khung qua nửa đêm thuộc ngày phục vụ của bữa quẩy đêm. Khung giờ chỉ dùng khi đặt trước ngày mai. Sau khi lịch chuyển thành hôm nay và đã mở bán, đơn mới dùng luồng giao theo thời gian chuẩn bị, không phụ thuộc chỗ trống hay trạng thái của các khung giờ cũ. Giữ suất/thanh toán không vượt giờ hết nhận hoặc giờ kết thúc khung tự động.
+- Giữ suất và chỗ giao khi tạo đơn, tối đa 10 phút để thanh toán, không vượt giờ hết nhận hoặc giờ kết thúc khung tự động. Hết hạn/hủy trả suất và chỗ giao trong cùng transaction. Không trả suất của đơn đã kết thúc lần thứ hai.
 - Thanh toán dùng SePay và tài khoản chef đã chốt trên đơn; webhook và xác nhận thủ công giữ luồng hiện tại. Không thu thêm tiền lúc mở bán.
 - Chef được nhận đơn trước, nhưng chỉ bắt đầu chuẩn bị từ giờ mở bán. Đơn đặt trước đã nhận được khách hủy trước hạn hủy, đi kèm yêu cầu hoàn tiền theo luồng hiện tại. Sau hạn, liên hệ bếp/hỗ trợ.
-- Đổi giờ mặc định không đổi lịch đã tạo hoặc đơn cũ. Khung đã có đơn không đổi giờ và không giảm sức chứa dưới số đơn đang giữ chỗ. Giá mới chỉ áp dụng cho đơn mới.
+- Đổi giờ mặc định không đổi lịch đã tạo hoặc đơn cũ. Lịch trên đơn đã tạo không đổi. Khung thủ công từ phiên bản cũ được thay bằng khung tự động cho đơn mới; các bản ghi và ảnh chụp lịch trên đơn cũ được giữ nguyên. Giá mới chỉ áp dụng cho đơn mới.
 
 ## Realtime và tác vụ nền
 
@@ -43,3 +47,7 @@ npm run build
 ```
 
 Integration chỉ chạy trên database local, tạo fixture riêng và dọn theo ID. Browser regression dùng `npm run test:preorders:browser`, Playwright (`PLAYWRIGHT_MODULE` nếu cài ngoài repo), app local và API mock; kiểm tra mobile không tràn, chọn bữa/khung, ngày chỉ đọc, payload checkout và chef đăng lịch.
+
+## Tương thích dữ liệu khung giao tự động
+
+Không cần migration mới. `delivery_slots.capacity=0` là khung tự động không giới hạn số đơn riêng; API trả `automatic: true`. Khung thủ công cũ luôn có capacity dương. Khi đọc/đăng thực đơn, hệ thống tạo khung 1 giờ theo giờ bữa, tái sử dụng ID nếu thời gian khớp và chỉ tắt khung cũ không khớp; không sửa thời gian trên `order_delivery`. Tồn kho vẫn được trừ/hoàn trong transaction của đơn.

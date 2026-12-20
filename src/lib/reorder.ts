@@ -1,3 +1,5 @@
+import { ensureAutomaticDeliverySlots } from "./automatic-delivery";
+import { deliverySlotAvailable } from "./preorder-domain";
 import { ensurePreorderSchema } from "./preorder-schema";
 import { deliverySlots, preorderSettings } from "./preorders";
 import { nextServiceDate, scheduleMode } from "./preorder-domain";
@@ -67,6 +69,7 @@ export async function getReorderOptions(
   location: { lat: number; lng: number },
 ): Promise<ReorderResult> {
   await ensurePreorderSchema();
+  await ensureAutomaticDeliverySlots();
   const settings = await preorderSettings();
   const order = await getOrder(orderId, user);
   if (order.user_id !== user.id)
@@ -145,12 +148,8 @@ export async function getReorderOptions(
           ? m.schedule_state === "published" &&
             mode(m) &&
             mode(m) !== "WAITING" &&
-            slots[m.schedule_id]?.some(
-              (s) =>
-                s.enabled &&
-                s.remaining > 0 &&
-                parseUTC(s.startsAt).getTime() > time,
-            )
+            (mode(m) === "REGULAR" ||
+              slots[m.schedule_id]?.some((s) => deliverySlotAvailable(s, time)))
           : m.is_open && m.service_date !== nextServiceDate(),
       );
       const enabled = open.filter((m) => m.enabled);

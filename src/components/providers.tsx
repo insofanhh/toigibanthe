@@ -1,7 +1,9 @@
 "use client";
+import { useServiceClock } from "./service-clock";
 import type { DeliverySlot } from "@/lib/preorder-domain";
 import { nextServiceDate } from "@/lib/preorder-domain";
 import { parseUTC } from "@/lib/domain";
+import { regularDish } from "@/lib/menu-availability";
 import {
   createContext,
   useContext,
@@ -47,6 +49,8 @@ type ToastOptions = {
   duration?: number;
 };
 type Context = {
+  serverDate: string;
+  serverNow: () => number;
   pwaInstall: ReturnType<typeof usePwaInstall>;
   user: Actor | null;
   chef: {
@@ -74,6 +78,7 @@ type Context = {
   add: (dish: Dish, quantity?: number) => void;
   setQuantity: (id: string, n: number) => void;
   setDeliverySlot: (slot: DeliverySlot) => void;
+  confirmCartToday: () => void;
   clearCart: () => void;
   locationOpen: boolean;
   setLocationOpen: (open: boolean) => void;
@@ -82,6 +87,7 @@ const AppContext = createContext<Context>(null!);
 export const useApp = () => useContext(AppContext);
 export function Providers({ children }: { children: ReactNode }) {
   const router = useRouter();
+  const clock = useServiceClock();
   const pwaInstall = usePwaInstall();
   const [user, setUser] = useState<Actor | null>(null),
     [chef, setChef] = useState<Context["chef"]>(null),
@@ -123,6 +129,13 @@ export function Providers({ children }: { children: ReactNode }) {
     return () => clearTimeout(timer);
   }, [message]);
   const refresh = useCallback(() => setRevision((x) => x + 1), []);
+  const previousDay = useRef(clock.today);
+  useEffect(() => {
+    if (previousDay.current !== clock.today) {
+      previousDay.current = clock.today;
+      refresh();
+    }
+  }, [clock.today, refresh]);
   const markNotificationRead = useCallback(
     (id: string) => {
       const identity = authIdentity.current;
@@ -449,18 +462,29 @@ export function Providers({ children }: { children: ReactNode }) {
   const add = (dish: Dish, quantity = 1) => {
     if (
       dish.mode === "WAITING" ||
-      parseUTC(dish.cutoffAt).getTime() <= Date.now()
+      parseUTC(dish.cutoffAt).getTime() <= clock.now()
     ) {
       toast("Món chưa mở bán hoặc đã hết giờ nhận.");
       return;
     }
-    if (dish.mode === "PREORDER" && dish.serviceDate !== nextServiceDate()) {
+    if (
+      dish.mode === "PREORDER" &&
+      dish.serviceDate !== nextServiceDate(new Date(clock.now()))
+    ) {
       toast(
         "Ngày phục vụ đã chuyển sang hôm nay. Vui lòng chọn lại lịch giao.",
       );
       return;
     }
-    if (dish.scheduleId && !dish.deliverySlotId) {
+    if (dish.mode !== "PREORDER") {
+      const current = regularDish(dish, new Date(clock.now()));
+      if (!current) {
+        toast("Món chưa mở bán, đã hết suất hoặc hết giờ nhận.");
+        return;
+      }
+      dish = current;
+    }
+    if (dish.mode === "PREORDER" && !dish.deliverySlotId) {
       toast("Chọn khung giờ giao trước khi thêm món.");
       return;
     }
@@ -515,6 +539,8 @@ export function Providers({ children }: { children: ReactNode }) {
   return (
     <AppContext.Provider
       value={{
+        serverDate: clock.today,
+        serverNow: clock.now,
         pwaInstall,
         user,
         chef,
@@ -536,6 +562,26 @@ export function Providers({ children }: { children: ReactNode }) {
         setLocation,
         add,
         setQuantity,
+        confirmCartToday: () =>
+          setCart((old) =>
+            old.map((line) =>
+              line.dish.mode === "PREORDER" &&
+              line.dish.serviceDate === clock.today
+                ? {
+                    ...line,
+                    dish: {
+                      ...line.dish,
+                      mode: "REGULAR",
+                      slots: [],
+                      deliverySlotId: undefined,
+                      deliveryStartsAt: undefined,
+                      deliveryEndsAt: undefined,
+                      cancelBefore: undefined,
+                    },
+                  }
+                : line,
+            ),
+          ),
         setDeliverySlot: (slot) =>
           setCart((old) =>
             old.map((line) => ({

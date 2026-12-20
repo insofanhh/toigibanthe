@@ -12,7 +12,7 @@ export function useCatalogClock(data: Feed | null, reload: () => void) {
         (d.options || []).flatMap((o) => [
           o.opensAt,
           o.cutoffAt,
-          ...o.slots.map((s) => s.startsAt),
+          ...o.slots.flatMap((s) => [s.startsAt, s.endsAt]),
         ]),
       )
       .filter((t): t is string => Boolean(t))

@@ -1,17 +1,17 @@
 "use client";
 import {
-  ChefScheduleSettings,
+  ChefMealPublication,
+  ChefPreparationSummary,
   AdminPreorderSettings,
   AdminPreorderMonitor,
 } from "./preorder-settings";
-import { nextServiceDate, displayServiceDate } from "@/lib/preorder-domain";
-import { serviceDate } from "@/lib/domain";
+import { shiftServiceDate, displayServiceDate } from "@/lib/preorder-domain";
 import { AnimatedValue } from "./animated-value";
 import {
   useRegistrationAlerts,
   useChefApplicationAlerts,
 } from "./admin-registration-alerts";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, useRef, type FormEvent } from "react";
 import dynamic from "next/dynamic";
 import { Link } from "./page-motion";
 import { useSearchParams, useRouter } from "next/navigation";
@@ -361,7 +361,7 @@ function Stats({ items }: { items: [string, string, string, string?][] }) {
   );
 }
 export function ChefDashboard() {
-  const { user, chef, revision, toast, refresh } = useApp(),
+  const { user, chef, revision, toast, refresh, serverDate } = useApp(),
     params = useSearchParams(),
     router = useRouter(),
     tab = params.get("tab") || "overview",
@@ -374,10 +374,23 @@ export function ChefDashboard() {
     menuDay = params.get("day") === "tomorrow" ? "tomorrow" : "today",
     menuDate =
       tab === "menu" && menuDay === "tomorrow"
-        ? nextServiceDate()
-        : serviceDate(),
-    { data, error, reload } = useLoad(
-      user?.role === "chef" ? "chef?date=" + menuDate : null,
+        ? shiftServiceDate(serverDate, 1)
+        : serverDate,
+    {
+      data: loadedData,
+      error,
+      reload,
+    } = useLoad(user?.role === "chef" ? "chef?date=" + menuDate : null, [
+      revision,
+    ]),
+    {
+      data: schedules,
+      error: schedulesError,
+      reload: reloadSchedules,
+    } = useLoad(
+      user?.role === "chef" && tab === "menu"
+        ? "chef/schedules?date=" + menuDate
+        : null,
       [revision],
     ),
     {
@@ -397,6 +410,16 @@ export function ChefDashboard() {
     ),
     [productForm, setProductForm] = useState<any | null>(null),
     [menuForm, setMenuForm] = useState<any | null>(null);
+  const lastChefData = useRef<{ id: string; value: any } | null>(null);
+  if (loadedData && user)
+    lastChefData.current = { id: user.id, value: loadedData };
+  const data =
+    loadedData ||
+    (lastChefData.current?.id === user?.id
+      ? lastChefData.current?.value
+      : null);
+  const menuReady = data?.date === menuDate;
+
   if (!user) return <NeedLogin />;
   if (user.role !== "chef")
     return (
@@ -406,7 +429,7 @@ export function ChefDashboard() {
         </Link>
       </Empty>
     );
-  if (error) return <Notice error>{error}</Notice>;
+  if (error && !data) return <Notice error>{error}</Notice>;
   if (!data)
     return (
       <div className="loading">
@@ -443,6 +466,11 @@ export function ChefDashboard() {
   return (
     <>
       <PageTitle title={c.name} subtitle="Quản lý hoạt động bếp" />
+      {error && (
+        <Notice error>
+          Không thể đồng bộ dữ liệu mới. Bản nhập đang được giữ lại. {error}
+        </Notice>
+      )}
       {c.status !== "approved" && (
         <Notice error>
           Bếp hiện chưa được phép nhận đơn. Kiểm tra thông báo hoặc liên hệ hỗ
@@ -631,7 +659,7 @@ export function ChefDashboard() {
               Sao chép món hôm nay vào bản nháp ngày mai
             </Button>
           )}
-          {menuDay === "today" && (
+          {menuDay === "today" && menuReady && (
             <div className="panel toggle-row">
               <div>
                 <strong>
@@ -662,14 +690,20 @@ export function ChefDashboard() {
           )}
           <div className="dashboard-heading" style={{ marginTop: 22 }}>
             <h2>Thực đơn theo bữa</h2>
-            <Button onClick={() => setMenuForm({})}>
+            <Button
+              disabled={!menuReady}
+              onClick={() =>
+                setMenuForm({ _formDate: menuDate, _formData: data })
+              }
+            >
               <Plus size={16} /> Thêm món vào bữa
             </Button>
           </div>
           {menuForm && (
             <MenuForm
-              key={menuDate}
-              data={data}
+              key={menuForm._formDate || menuDate}
+              viewDate={menuDate}
+              data={menuForm._formData || data}
               initial={menuForm}
               onClose={() => setMenuForm(null)}
               onSave={() => {
@@ -679,59 +713,88 @@ export function ChefDashboard() {
               }}
             />
           )}
-          <ChefScheduleSettings
-            date={menuDate}
-            onSaved={() => {
-              reload();
-              refresh();
-            }}
-          />
-          {data.meals.map((m: any) => (
-            <div className="panel" key={m.id}>
-              <div className="spread">
-                <h2>{m.name}</h2>
-                <small className="muted">
-                  Hết nhận {m.cutoff_time}
-                  {m.day_offset ? " ngày kế tiếp" : ""}
-                </small>
-              </div>
-              {data.menu
-                .filter((x: any) => x.meal_id === m.id)
-                .map((item: any) => (
-                  <div className="menu-item" key={item.id}>
-                    <div>
-                      <h3>{item.name}</h3>
-                      <p>
-                        Còn <AnimatedValue>{item.stock}</AnimatedValue> suất ·{" "}
-                        <AnimatedValue>
-                          {money(
-                            data.campaign?.id === item.campaign_id
-                              ? item.sale_price || item.price
-                              : item.price,
-                          )}
-                        </AnimatedValue>{" "}
-                        ·{" "}
-                        {m.disabled
-                          ? "Đã hết giờ nhận"
-                          : item.enabled
-                            ? "Đang nhận"
-                            : "Tạm ngưng"}
-                      </p>
-                    </div>
-                    <button
-                      className="text-button"
-                      onClick={() => setMenuForm(item)}
-                      disabled={m.disabled}
-                    >
-                      Điều chỉnh
-                    </button>
+          {schedulesError && <Notice error>{schedulesError}</Notice>}
+          {schedules?.date === menuDate && (
+            <ChefPreparationSummary
+              date={menuDate}
+              summary={schedules.summary}
+            />
+          )}
+          {!menuReady && (
+            <PageLoading label="Đang đồng bộ thực đơn ngày mới…" />
+          )}
+          {menuReady &&
+            data.meals.map((m: any) => (
+              <div className="panel" key={m.id}>
+                <div className="chef-meal-heading">
+                  <div>
+                    <h2>{m.name}</h2>
+                    <small className="muted">
+                      Hết nhận {m.cutoff_time}
+                      {m.day_offset ? " ngày kế tiếp" : ""}
+                    </small>
                   </div>
-                ))}
-              {!data.menu.some((x: any) => x.meal_id === m.id) && (
-                <div className="quiet-empty">Chưa thêm món cho bữa này.</div>
-              )}
-            </div>
-          ))}
+                  {!m.disabled &&
+                    data.menu.some((x: any) => x.meal_id === m.id) &&
+                    schedules?.date === menuDate && (
+                      <ChefMealPublication
+                        key={menuDate + m.id}
+                        date={menuDate}
+                        meal={m}
+                        schedule={schedules.schedules.find(
+                          (s: any) => s.meal_id === m.id,
+                        )}
+                        preorderAllowed={schedules.settings.enabled}
+                        onSaved={() => {
+                          reloadSchedules();
+                          reload();
+                        }}
+                      />
+                    )}
+                </div>
+                {data.menu
+                  .filter((x: any) => x.meal_id === m.id)
+                  .map((item: any) => (
+                    <div className="menu-item" key={item.id}>
+                      <div>
+                        <h3>{item.name}</h3>
+                        <p>
+                          Còn <AnimatedValue>{item.stock}</AnimatedValue> suất ·{" "}
+                          <AnimatedValue>
+                            {money(
+                              data.campaign?.id === item.campaign_id
+                                ? item.sale_price || item.price
+                                : item.price,
+                            )}
+                          </AnimatedValue>{" "}
+                          ·{" "}
+                          {m.disabled
+                            ? "Đã hết giờ nhận"
+                            : item.enabled
+                              ? "Đang nhận"
+                              : "Tạm ngưng"}
+                        </p>
+                      </div>
+                      <button
+                        className="text-button"
+                        onClick={() =>
+                          setMenuForm({
+                            ...item,
+                            _formDate: menuDate,
+                            _formData: data,
+                          })
+                        }
+                        disabled={m.disabled}
+                      >
+                        Điều chỉnh
+                      </button>
+                    </div>
+                  ))}
+                {!data.menu.some((x: any) => x.meal_id === m.id) && (
+                  <div className="quiet-empty">Chưa thêm món cho bữa này.</div>
+                )}
+              </div>
+            ))}
         </>
       )}
       {tab === "settings" && (
@@ -960,27 +1023,84 @@ function MenuForm({
   initial,
   onClose,
   onSave,
+  viewDate,
 }: {
   data: any;
   initial: any;
+  viewDate: string;
   onClose: () => void;
   onSave: () => void;
 }) {
+  const activeProducts = data.products.filter((p: any) => p.active);
+  const { serverDate, toast } = useApp();
+  const [allowPreorderTomorrow, setAllowPreorderTomorrow] = useState(false);
+  const [productId, setProductId] = useState<string>(
+    initial.product_id || activeProducts[0]?.id || "",
+  );
+  const [selected, setSelected] = useState<string[]>(
+    initial.meal_id
+      ? [initial.meal_id]
+      : data.meals
+          .filter((m: any) => !m.disabled)
+          .slice(0, 1)
+          .map((m: any) => m.id),
+  );
+  function mealValues(product: string) {
+    return Object.fromEntries(
+      data.meals.map((m: any) => {
+        const existing = data.menu.find(
+          (item: any) => item.product_id === product && item.meal_id === m.id,
+        );
+        return [
+          m.id,
+          {
+            stock: existing?.stock ?? 15,
+            salePrice:
+              data.campaign &&
+              data.campaign.id === existing?.campaign_id &&
+              existing?.sale_price
+                ? String(existing.sale_price)
+                : "",
+            enabled: existing ? Boolean(existing.enabled) : true,
+          },
+        ];
+      }),
+    ) as Record<string, { stock: number; salePrice: string; enabled: boolean }>;
+  }
+  const [values, setValues] = useState(() => mealValues(productId));
   const [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
+  function update(mealId: string, patch: Partial<(typeof values)[string]>) {
+    setValues((current) => ({
+      ...current,
+      [mealId]: { ...current[mealId], ...patch },
+    }));
+  }
   async function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const f = new FormData(e.currentTarget);
+    setError("");
+    if (!selected.length) {
+      setError("Chọn ít nhất một bữa.");
+      return;
+    }
     setBusy(true);
     try {
       await post("chef/menu", {
         date: data.date,
-        productId: f.get("product"),
-        mealId: f.get("meal"),
-        stock: Number(f.get("stock")),
-        salePrice: f.get("sale") ? Number(f.get("sale")) : null,
-        enabled: f.get("enabled") === "on",
+        productId,
+        allowPreorderTomorrow,
+        meals: selected.map((mealId) => ({
+          mealId,
+          stock: values[mealId].stock,
+          salePrice:
+            data.campaign && values[mealId].salePrice
+              ? Number(values[mealId].salePrice)
+              : null,
+          enabled: values[mealId].enabled,
+        })),
       });
+      if (allowPreorderTomorrow)
+        toast("Đã lưu món và bật đặt trước ngày mai. Xem trong tab Ngày mai.");
       onSave();
     } catch (e) {
       setError((e as Error).message);
@@ -989,7 +1109,16 @@ function MenuForm({
     }
   }
   return (
-    <form className="panel form narrow" onSubmit={save}>
+    <form className="panel form narrow menu-product-form" onSubmit={save}>
+      <p className="schedule-date">
+        Ngày phục vụ: <strong>{displayServiceDate(data.date)}</strong>
+      </p>
+      {data.date !== viewDate && (
+        <Notice>
+          Thực đơn đang sửa thuộc ngày {displayServiceDate(data.date)}. Nội dung
+          sẽ được lưu vào đúng ngày này; danh sách ngày mới đã được làm mới.
+        </Notice>
+      )}
       <div className="spread">
         <h2>Món trong thực đơn</h2>
         <button type="button" className="text-button" onClick={onClose}>
@@ -999,67 +1128,142 @@ function MenuForm({
       <Field label="Sản phẩm">
         <select
           name="product"
-          defaultValue={initial.product_id || data.products[0]?.id}
+          value={productId}
+          disabled={busy}
           required
+          onChange={(e) => {
+            setProductId(e.target.value);
+            setValues(mealValues(e.target.value));
+            setError("");
+          }}
         >
-          {data.products
-            .filter((p: any) => p.active)
-            .map((p: any) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
+          {activeProducts.map((p: any) => (
+            <option key={p.id} value={p.id}>
+              {p.name}
+            </option>
+          ))}
         </select>
       </Field>
-      <div className="form-row">
-        <Field label="Bữa">
-          <select
-            name="meal"
-            defaultValue={
-              initial.meal_id ||
-              data.meals.find((m: any) => !m.disabled)?.id ||
-              "late"
-            }
-          >
-            {data.meals.map((m: any) => (
-              <option value={m.id} key={m.id} disabled={m.disabled}>
-                {m.name} — {m.disabled ? "Đã hết giờ" : m.cutoff_time}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <Field label="Số suất còn nhận">
-          <input
-            type="number"
-            name="stock"
-            min="0"
-            max="1000"
-            defaultValue={initial.stock ?? 15}
-            required
-          />
-        </Field>
-      </div>
-      {data.campaign && (
-        <Field label="Giá sale (đ), bỏ trống nếu không tham gia">
-          <input
-            name="sale"
-            type="number"
-            min="1000"
-            defaultValue={initial.sale_price || ""}
-          />
-        </Field>
+      <fieldset className="menu-meal-choices" disabled={busy}>
+        <legend>Bữa (có thể chọn nhiều)</legend>
+        <p className="muted small">
+          Mỗi bữa có số suất và lịch giao riêng. Bữa không chọn vẫn giữ nguyên
+          nếu đã có trong thực đơn.
+        </p>
+        {data.meals.map((m: any) => {
+          const checked = selected.includes(m.id),
+            value = values[m.id];
+          return (
+            <div
+              key={m.id}
+              className={`menu-meal-choice ${checked ? "selected" : ""} ${m.disabled ? "unavailable" : ""}`}
+            >
+              <label className="label-checkbox menu-meal-toggle">
+                <input
+                  type="checkbox"
+                  name="meals"
+                  value={m.id}
+                  aria-label={m.name}
+                  checked={checked}
+                  disabled={m.disabled}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setSelected((old) =>
+                      checked
+                        ? [...old, m.id]
+                        : old.filter((id) => id !== m.id),
+                    );
+                    setError("");
+                  }}
+                />
+                <span>
+                  {m.name}
+                  <small>
+                    {m.disabled
+                      ? "Đã hết giờ nhận"
+                      : `Nhận đến ${m.cutoff_time}${m.day_offset ? " ngày kế tiếp" : ""}`}
+                  </small>
+                </span>
+              </label>
+              {checked && (
+                <div className="menu-meal-fields">
+                  <div className="form-row">
+                    <Field label={`Số suất ${m.name.toLowerCase()}`}>
+                      <input
+                        type="number"
+                        min={0}
+                        max={1000}
+                        required
+                        value={value.stock}
+                        disabled={m.disabled}
+                        onChange={(e) =>
+                          update(m.id, { stock: Number(e.target.value) })
+                        }
+                      />
+                    </Field>
+                    {data.campaign && (
+                      <Field label={`Giá sale ${m.name.toLowerCase()} (đ)`}>
+                        <input
+                          type="number"
+                          min={1000}
+                          value={value.salePrice}
+                          placeholder="Không giảm giá"
+                          disabled={m.disabled}
+                          onChange={(e) =>
+                            update(m.id, { salePrice: e.target.value })
+                          }
+                        />
+                      </Field>
+                    )}
+                  </div>
+                  <label className="label-checkbox">
+                    <input
+                      type="checkbox"
+                      checked={value.enabled}
+                      disabled={m.disabled}
+                      onChange={(e) =>
+                        update(m.id, { enabled: e.target.checked })
+                      }
+                    />
+                    Nhận đặt bữa này
+                  </label>
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </fieldset>
+      {data.date === serverDate && (
+        <div className="menu-preorder-option">
+          <label className="label-checkbox">
+            <input
+              type="checkbox"
+              checked={allowPreorderTomorrow}
+              disabled={busy}
+              onChange={(e) => setAllowPreorderTomorrow(e.target.checked)}
+            />
+            Cho phép đặt trước món này vào ngày mai
+          </label>
+          <p className="muted small">
+            Thêm món vào các bữa tương ứng của ngày mai và tự đăng nhận đặt
+            trước. Số suất ngày mai được tạo riêng theo số suất vừa nhập; món đã
+            có ngày mai giữ nguyên số suất và giá.
+          </p>
+        </div>
       )}
-      <label className="label-checkbox">
-        <input
-          type="checkbox"
-          name="enabled"
-          defaultChecked={initial.enabled !== 0}
-        />{" "}
-        Nhận đặt món này
-      </label>
       {error && <Notice error>{error}</Notice>}
-      <Button type="submit" disabled={busy || !data.products.length}>
-        Lưu vào thực đơn
+      <Button
+        type="submit"
+        disabled={
+          busy ||
+          !activeProducts.length ||
+          !selected.length ||
+          selected.some(
+            (id) => data.meals.find((m: any) => m.id === id)?.disabled,
+          )
+        }
+      >
+        {busy ? "Đang lưu…" : `Lưu vào ${selected.length} bữa`}
       </Button>
     </form>
   );

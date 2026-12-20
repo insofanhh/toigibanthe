@@ -11,7 +11,7 @@ import {
   validateMenuDate,
   adminPreorderOverview,
 } from "../src/lib/preorders";
-import { saveMenu, setKitchen } from "../src/lib/manage";
+import { saveMenu, saveMenus, setKitchen } from "../src/lib/manage";
 import { feed } from "../src/lib/catalog";
 import {
   createOrder,
@@ -20,6 +20,8 @@ import {
   expireOrders,
   listOrders,
 } from "../src/lib/orders";
+import { ensureAutomaticDeliverySlots } from "../src/lib/automatic-delivery";
+import { hourlyDeliveryWindows } from "../src/lib/preorder-domain";
 import { receiveSePay } from "../src/lib/sepay-webhook";
 import { generateWebhookKey, webhookKeyHash } from "../src/lib/sepay-config";
 import { quoteOrder } from "../src/lib/quote";
@@ -114,15 +116,68 @@ try {
   const date = nextServiceDate();
   assert.throws(() => validateMenuDate(shiftServiceDate(date, 1)), /ngày mai/);
   const settings = await preorderSettings();
-  for (const mealId of ["breakfast", "lunch"]) {
-    await saveMenu(chef, {
+  await saveMenus(chef, {
+    date,
+    productId,
+    meals: [
+      { mealId: "breakfast", stock: 7, salePrice: null, enabled: true },
+      { mealId: "lunch", stock: 5, salePrice: null, enabled: true },
+    ],
+  });
+  await assert.rejects(
+    () =>
+      saveMenus(chef, {
+        date,
+        productId,
+        meals: [
+          { mealId: "breakfast", stock: 22, salePrice: null, enabled: true },
+          { mealId: "lunch", stock: 5, salePrice: 40000, enabled: true },
+        ],
+      }),
+    /Giá sale/,
+  );
+  const savedMeals = await rows<{ meal_id: string; stock: number }>(
+    "SELECT meal_id,stock FROM daily_menu WHERE product_id=?",
+    [productId],
+  );
+  assert.equal(savedMeals.length, 2);
+  assert.equal(
+    savedMeals.find((m) => m.meal_id === "breakfast")!.stock,
+    7,
+    "invalid second meal rolls back earlier updates",
+  );
+  assert.equal(
+    savedMeals.find((m) => m.meal_id === "lunch")!.stock,
+    5,
+    "meal stocks remain independent",
+  );
+  await assert.rejects(() => saveMenus(chef, { date, productId, meals: [] }));
+  await assert.rejects(() =>
+    saveMenus(chef, {
       date,
       productId,
-      mealId,
-      stock: 5,
-      salePrice: null,
-      enabled: true,
-    });
+      meals: [
+        { mealId: "lunch", stock: 5, salePrice: null, enabled: true },
+        { mealId: "lunch", stock: 6, salePrice: null, enabled: true },
+      ],
+    }),
+  );
+  await saveMenus(chef, {
+    date,
+    productId,
+    meals: [{ mealId: "lunch", stock: 5, salePrice: null, enabled: true }],
+  });
+  assert.equal(
+    (
+      await rows<{ stock: number }>(
+        "SELECT stock FROM daily_menu WHERE product_id=? AND meal_id='breakfast'",
+        [productId],
+      )
+    )[0].stock,
+    7,
+    "unselected meals are preserved",
+  );
+  for (const mealId of ["breakfast", "lunch"]) {
     if (mealId === "lunch")
       await saveMenu(chef, {
         date,
@@ -132,27 +187,14 @@ try {
         salePrice: null,
         enabled: true,
       });
-    const template = settings.openings.find((m) => m.mealId === mealId)!;
-    const [h, m] = template.time.split(":").map(Number);
-    const minutes = h * 60 + m + 30;
     await saveChefSchedule(chef, {
       date,
       mealId,
       state: "published",
       preorderEnabled: true,
-      slots: [
-        {
-          start: template.time,
-          end:
-            String(Math.floor(minutes / 60) % 24).padStart(2, "0") +
-            ":" +
-            String(minutes % 60).padStart(2, "0"),
-          capacity: 1,
-          enabled: true,
-        },
-      ],
     });
   }
+
   let catalog = await feed(location, { chefId, day: "tomorrow", limit: 1 });
   assert.equal(catalog.dishes.length, 1);
   assert.equal(catalog.hasMore, true);
@@ -175,6 +217,14 @@ try {
     (await feed(location, { chefId, day: "today" })).dishes.length,
     0,
   );
+  for (const option of dish.options!) {
+    assert.ok(option.slots.length > 0);
+    assert.ok(option.slots.every((s) => s.automatic && s.capacity === 0));
+    assert.deepEqual(
+      option.slots.map((s) => ({ startsAt: s.startsAt, endsAt: s.endsAt })),
+      hourlyDeliveryWindows(option.opensAt!, option.cutoffAt),
+    );
+  }
   const base = {
     items: [{ menuId: lunch.menuId, quantity: 1 }],
     ...location,
@@ -212,6 +262,14 @@ try {
       }),
     /khung|Giỏ/,
   );
+  await saveMenu(chef, {
+    date,
+    productId,
+    mealId: "lunch",
+    stock: 1,
+    salePrice: null,
+    enabled: true,
+  });
   const attempts = await Promise.allSettled([
     createOrder(user, base),
     createOrder(user2, { ...base, idempotencyKey: randomUUID() }),
@@ -223,7 +281,7 @@ try {
   assert.equal(
     fulfilled.length,
     1,
-    "capacity one cannot be oversold concurrently",
+    "the last food serving cannot be oversold with automatic slots",
   );
   const orderId = fulfilled[0].value.id;
   orderIds.push(orderId);
@@ -244,7 +302,7 @@ try {
     (
       await rows<any>("SELECT stock FROM daily_menu WHERE id=?", [lunch.menuId])
     )[0].stock,
-    5,
+    1,
   );
   assert.equal(
     (
@@ -258,6 +316,14 @@ try {
   await assert.rejects(() =>
     transition(winner, orderId, "CANCELLED", "Duplicate"),
   );
+  await saveMenu(chef, {
+    date,
+    productId,
+    mealId: "lunch",
+    stock: 5,
+    salePrice: null,
+    enabled: true,
+  });
   const second = await createOrder(user, {
     ...base,
     idempotencyKey: randomUUID(),
@@ -345,54 +411,300 @@ try {
   assert.equal(
     reorder.options[0].eligible,
     true,
-    "reorder can offer another meal when the original slot is full",
+    "reorder offers automatic slots while food stock remains",
   );
   assert.match(reorder.options[0].href!, /day=tomorrow/);
   const overview = await adminPreorderOverview();
   assert.ok(overview.days.some((d: any) => d.chef_id === chefId));
-  // Simulate the calendar rolling over without changing the OS clock.
+  const secondProductMenu = pages.find((d) => d.id === product2)!.menuId;
+  const parallel = await Promise.all([
+    createOrder(user, {
+      ...base,
+      items: [{ menuId: secondProductMenu, quantity: 1 }],
+      idempotencyKey: randomUUID(),
+    }),
+    createOrder(user2, {
+      ...base,
+      items: [{ menuId: secondProductMenu, quantity: 1 }],
+      idempotencyKey: randomUUID(),
+    }),
+  ]);
+  assert.equal(
+    parallel.length,
+    2,
+    "automatic windows do not impose a chef-configured per-window order limit",
+  );
+  await transition(user, parallel[0].id, "CANCELLED", "Fixture cleanup");
+  await transition(user2, parallel[1].id, "CANCELLED", "Fixture cleanup");
+  // Existing paid/delivered order windows survive converting older manual slots.
+  const legacySlot = randomUUID();
+  const legacyStart = new Date(Date.parse(lunch.opensAt!) + 15 * 60000),
+    legacyEnd = new Date(legacyStart.getTime() + 30 * 60000);
+  await exec("INSERT INTO delivery_slots VALUES (?,?,?,?,?,TRUE)", [
+    legacySlot,
+    lunch.scheduleId,
+    sqlDate(legacyStart),
+    sqlDate(legacyEnd),
+    3,
+  ]);
+  await exec(
+    "UPDATE order_delivery SET slot_id=?,starts_at=?,ends_at=? WHERE order_id=?",
+    [legacySlot, sqlDate(legacyStart), sqlDate(legacyEnd), third.id],
+  );
+  await ensureAutomaticDeliverySlots();
+  assert.equal(
+    (await getOrder(third.id, user)).delivery_starts_at,
+    sqlDate(legacyStart),
+  );
+  assert.equal(
+    (await getOrder(third.id, user)).delivery_ends_at,
+    sqlDate(legacyEnd),
+  );
+  assert.equal(
+    (
+      await rows<{ enabled: number }>(
+        "SELECT enabled FROM delivery_slots WHERE id=?",
+        [legacySlot],
+      )
+    )[0].enabled,
+    0,
+  );
+  // Advancing the catalog clock must reclassify the same rows, not copy/reset them.
+  const combined = await feed(location, { chefId });
+  assert.equal(combined.dishes.filter((d) => d.id === productId).length, 1);
   const [session] = await rows<any>(
     "SELECT id FROM kitchen_sessions WHERE chef_id=? AND service_date=?",
     [chefId, date],
   );
-  await exec(
-    "DELETE FROM kitchen_sessions WHERE chef_id=? AND service_date=?",
+  const scheduleIds = (
+    await rows<{ id: string }>(
+      "SELECT id FROM preorder_meals WHERE session_id=?",
+      [session.id],
+    )
+  ).map((s) => s.id);
+  await exec("UPDATE daily_menu SET stock=0 WHERE session_id=?", [session.id]);
+  assert.equal(
+    (await feed(location, { chefId })).dishes.length,
+    0,
+    "sold out preorders are hidden before rollover",
+  );
+  const midnight = new Date(`${date}T00:00:01+07:00`);
+  assert.equal(
+    (await feed(location, { chefId }, midnight)).dishes.length,
+    0,
+    "rollover never resets sold-out stock",
+  );
+  await saveMenu(chef, {
+    date,
+    productId,
+    mealId: "lunch",
+    stock: 5,
+    salePrice: null,
+    enabled: true,
+  });
+  let rolled = await feed(location, { chefId }, midnight);
+  assert.equal(rolled.dishes.length, 1);
+  assert.equal(rolled.dishes[0].mode, "WAITING");
+  const opening = rolled.dishes[0].opensAt!;
+  rolled = await feed(
+    location,
+    { chefId },
+    new Date(Date.parse(opening) + 1000),
+  );
+  assert.equal(rolled.dishes.length, 1);
+  assert.equal(rolled.dishes[0].mode, "REGULAR");
+  assert.equal(
+    rolled.dishes[0].menuId,
+    lunch.menuId,
+    "rollover keeps the original menu identity",
+  );
+  assert.equal(
+    rolled.dishes[0].stock,
+    5,
+    "only explicitly added remaining stock is offered",
+  );
+  assert.equal(
+    (await feed(location, { chefId, day: "tomorrow" }, midnight)).dishes.length,
+    0,
+    "new tomorrow is empty",
+  );
+  assert.equal(
+    (
+      await feed(
+        location,
+        { chefId },
+        new Date(Date.parse(lunch.cutoffAt) + 1000),
+      )
+    ).dishes.length,
+    0,
+    "automatic slots never extend the meal cutoff",
+  );
+  const legacyToday = await rows<{ id: string }>(
+    "SELECT id FROM kitchen_sessions WHERE chef_id=? AND service_date=?",
     [chefId, serviceDate()],
   );
-  await exec("UPDATE kitchen_sessions SET service_date=? WHERE id=?", [
-    serviceDate(),
-    session.id,
+  await exec("UPDATE kitchen_sessions SET is_open=TRUE WHERE id=?", [
+    legacyToday[0].id,
   ]);
+  const legacyId = randomUUID();
+  await exec("INSERT INTO daily_menu VALUES (?,?,?,?,?,?,?,?,?)", [
+    legacyId,
+    legacyToday[0].id,
+    productId,
+    "late",
+    sqlDate(new Date(Date.now() + 3 * 3600000)),
+    4,
+    null,
+    null,
+    true,
+  ]);
+  const mixed = await feed(location, { chefId });
+  const mixedDish = mixed.dishes.find((d) => d.id === productId)!;
+  assert.equal(mixed.dishes.filter((d) => d.id === productId).length, 1);
+  assert.equal(
+    new Set(mixedDish.options!.map((o) => o.serviceDate)).size,
+    2,
+    "one card groups today and tomorrow",
+  );
+  assert.ok(mixedDish.options!.some((o) => o.mode === "REGULAR"));
+  assert.ok(mixedDish.options!.some((o) => o.mode === "PREORDER"));
+  await exec("UPDATE daily_menu SET stock=0 WHERE id=?", [legacyId]);
+  const futureOnly = (await feed(location, { chefId })).dishes.find(
+    (d) => d.id === productId,
+  )!;
+  assert.equal(
+    futureOnly.mode,
+    "PREORDER",
+    "selling out today retains tomorrow's choice",
+  );
+  // Today's published meal is a normal order, even without any enabled delivery slots.
+  const todayScheduleId = randomUUID();
   await exec(
-    "UPDATE preorder_meals SET opens_at=?,cutoff_at=? WHERE session_id=?",
+    "INSERT INTO preorder_meals (id,session_id,meal_id,state,preorder_enabled,opens_at,cutoff_at,cancel_before) VALUES (?,?,'late','published',TRUE,?,?,?)",
     [
-      sqlDate(new Date(Date.now() - 1000)),
-      sqlDate(new Date(Date.now() + 7200000)),
-      session.id,
+      todayScheduleId,
+      legacyToday[0].id,
+      sqlDate(new Date(Date.now() - 3600000)),
+      sqlDate(new Date(Date.now() + 3 * 3600000)),
+      sqlDate(),
     ],
   );
-  await exec("UPDATE daily_menu SET cutoff_at=? WHERE session_id=?", [
-    sqlDate(new Date(Date.now() + 7200000)),
-    session.id,
-  ]);
-  await exec(
-    "UPDATE delivery_slots SET starts_at=?,ends_at=? WHERE schedule_id=?",
-    [
-      sqlDate(new Date(Date.now() + 600000)),
-      sqlDate(new Date(Date.now() + 1800000)),
-      lunch.scheduleId,
-    ],
+  const menuWithPreorder = {
+    date: serviceDate(),
+    productId: product2,
+    allowPreorderTomorrow: true,
+    meals: [{ mealId: "late", stock: 4, salePrice: null, enabled: true }],
+  };
+  await saveMenus(chef, menuWithPreorder);
+  const copied = (await feed(location, { chefId, day: "tomorrow" })).dishes
+    .find((d) => d.id === product2)!
+    .options!.find((o) => o.meal === "late")!;
+  assert.equal(
+    copied.mode,
+    "PREORDER",
+    "checkbox publishes tomorrow immediately",
   );
-  catalog = await feed(location, { chefId, day: "today" });
-  assert.equal(catalog.dishes.find((d) => d.id === productId)!.mode, "REGULAR");
+  assert.equal(copied.stock, 4);
+  const reservedCopy = await createOrder(user, {
+    ...base,
+    idempotencyKey: randomUUID(),
+    items: [{ menuId: copied.menuId, quantity: 1 }],
+    deliverySlotId: copied.slots[0].id,
+  });
+  const snapshotBefore = await rows(
+    "SELECT * FROM order_delivery WHERE order_id=?",
+    [reservedCopy.id],
+  );
+  assert.equal(snapshotBefore.length, 1);
+  await saveMenus(chef, {
+    ...menuWithPreorder,
+    meals: [{ mealId: "late", stock: 8, salePrice: null, enabled: true }],
+  });
+  assert.equal(
+    (
+      await rows<{ stock: number }>("SELECT stock FROM daily_menu WHERE id=?", [
+        copied.menuId,
+      ])
+    )[0].stock,
+    3,
+    "re-saving never replenishes tomorrow's reserved stock",
+  );
+  assert.deepEqual(
+    await rows("SELECT * FROM order_delivery WHERE order_id=?", [
+      reservedCopy.id,
+    ]),
+    snapshotBefore,
+  );
+  const [todayMenu] = await rows<{ id: string }>(
+    "SELECT id FROM daily_menu WHERE session_id=? AND product_id=? AND meal_id='late'",
+    [legacyToday[0].id, product2],
+  );
+  await ensureAutomaticDeliverySlots();
+  await exec("UPDATE delivery_slots SET enabled=FALSE WHERE schedule_id=?", [
+    todayScheduleId,
+  ]);
+  const nowCatalog = await feed(location, { chefId, day: "today" });
+  assert.ok(
+    nowCatalog.dishes.find((d) => d.id === product2),
+    "today is visible regardless of slot availability",
+  );
+  const normalInput = {
+    ...base,
+    items: [{ menuId: todayMenu.id, quantity: 1 }],
+    serviceDate: serviceDate(),
+    expectedPreorder: false,
+    deliverySlotId: undefined,
+    idempotencyKey: randomUUID(),
+  };
+  const normalQuote = await quoteOrder(user, normalInput);
+  assert.equal(
+    normalQuote.delivery,
+    null,
+    "regular checkout never requires a slot",
+  );
+  const normalOrder = await createOrder(user, normalInput);
+  assert.equal(
+    (
+      await rows("SELECT * FROM order_delivery WHERE order_id=?", [
+        normalOrder.id,
+      ])
+    ).length,
+    0,
+  );
+  assert.equal(
+    (
+      await rows<{ stock: number }>("SELECT stock FROM daily_menu WHERE id=?", [
+        todayMenu.id,
+      ])
+    )[0].stock,
+    7,
+  );
+  assert.equal(
+    (
+      await rows<{ stock: number }>("SELECT stock FROM daily_menu WHERE id=?", [
+        copied.menuId,
+      ])
+    )[0].stock,
+    3,
+    "today's order does not consume tomorrow stock",
+  );
   await assert.rejects(
     () =>
-      createOrder(user, {
-        ...base,
-        serviceDate: serviceDate(),
-        idempotencyKey: randomUUID(),
+      quoteOrder(user, {
+        ...normalInput,
+        items: [{ menuId: todayMenu.id, quantity: 99 }],
       }),
-    /chuyển sang hôm nay/,
+    /hết suất|ngừng nhận/,
+  );
+  await setKitchen(chef, false);
+  await assert.rejects(
+    () => quoteOrder(user, normalInput),
+    /tạm ngừng|chưa mở/,
+  );
+  await setKitchen(chef, true);
+  await assert.rejects(
+    () => saveMenus(chef, { ...menuWithPreorder, date }),
+    /hôm nay/,
   );
   console.log(
     "PASS: tomorrow only, merged meals/pagination, slots, concurrency, payment snapshots, cancellation/refund, expiry, retry, chef queues, rollover.",

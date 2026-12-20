@@ -1,6 +1,17 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  catalogLabel,
+  menuOptionMode,
+  regularDish,
+} from "../src/lib/menu-availability";
+import type { Dish } from "../src/lib/domain";
+import type { MenuOption } from "../src/lib/preorder-domain";
+import {
+  hourlyDeliveryWindows,
+  deliverySlotAvailable,
+} from "../src/lib/preorder-domain";
+import {
   nextServiceDate,
   shiftServiceDate,
   scheduleMode,
@@ -30,5 +41,185 @@ test("tomorrow only, waiting after midnight, exact opening/cutoff boundaries", (
       new Date("2026-10-06T05:00:00Z"),
     ),
     null,
+  );
+});
+
+test("live choices hide sold-out/full slots, preserve overnight meals, and reclassify tomorrow at midnight", () => {
+  const option: MenuOption = {
+    menuId: "one",
+    meal: "breakfast",
+    price: 25000,
+    originalPrice: 25000,
+    stock: 3,
+    serviceDate: "2026-10-07",
+    opensAt: "2026-10-06T23:00:00Z",
+    cutoffAt: "2026-10-07T01:00:00Z",
+    mode: "PREORDER",
+    scheduleId: "schedule",
+    slots: [
+      {
+        id: "slot",
+        startsAt: "2026-10-07T00:00:00Z",
+        endsAt: "2026-10-07T00:30:00Z",
+        capacity: 3,
+        remaining: 1,
+        enabled: true,
+      },
+    ],
+  };
+  assert.equal(
+    menuOptionMode(option, new Date("2026-10-06T12:00:00Z")),
+    "PREORDER",
+  );
+  assert.equal(
+    menuOptionMode(option, new Date("2026-10-06T17:00:00Z")),
+    "WAITING",
+  );
+  assert.equal(
+    menuOptionMode(option, new Date("2026-10-06T23:00:00Z")),
+    "REGULAR",
+  );
+  assert.equal(
+    menuOptionMode({ ...option, slots: [] }, new Date("2026-10-07T00:00:00Z")),
+    "REGULAR",
+  );
+  assert.equal(
+    menuOptionMode({ ...option, stock: 0 }, new Date("2026-10-06T12:00:00Z")),
+    null,
+  );
+  assert.equal(
+    menuOptionMode(
+      { ...option, slots: option.slots.map((s) => ({ ...s, remaining: 0 })) },
+      new Date("2026-10-06T12:00:00Z"),
+    ),
+    null,
+  );
+  const overnight = {
+    ...option,
+    scheduleId: undefined,
+    serviceDate: "2026-10-06",
+    meal: "late" as const,
+    cutoffAt: "2026-10-06T18:00:00Z",
+  };
+  assert.equal(
+    menuOptionMode(overnight, new Date("2026-10-06T17:30:00Z")),
+    "REGULAR",
+  );
+  assert.equal(
+    menuOptionMode(overnight, new Date("2026-10-06T18:00:00Z")),
+    null,
+  );
+  assert.equal(
+    catalogLabel([option, { ...option, mode: "REGULAR" }]).action,
+    "Thêm vào giỏ",
+  );
+});
+
+test("normal cart selects an open meal, strips old windows and never selects tomorrow", () => {
+  const now = new Date("2026-10-07T03:00:00Z");
+  const base: MenuOption = {
+    menuId: "today",
+    meal: "lunch",
+    price: 40000,
+    originalPrice: 40000,
+    stock: 3,
+    serviceDate: "2026-10-07",
+    opensAt: "2026-10-07T02:00:00Z",
+    cutoffAt: "2026-10-07T05:00:00Z",
+    scheduleId: "schedule",
+    mode: "REGULAR",
+    slots: [],
+  };
+  const tomorrow: MenuOption = {
+    ...base,
+    menuId: "tomorrow",
+    serviceDate: "2026-10-08",
+    opensAt: "2026-10-08T02:00:00Z",
+    cutoffAt: "2026-10-08T05:00:00Z",
+    mode: "PREORDER",
+  };
+  const dish = {
+    options: [tomorrow, base],
+    deliverySlotId: "old",
+    deliveryStartsAt: "old",
+    deliveryEndsAt: "old",
+  } as Dish;
+  const result = regularDish(dish, now)!;
+  assert.equal(result.menuId, "today");
+  assert.equal(result.deliverySlotId, undefined);
+  assert.equal(result.deliveryStartsAt, undefined);
+  assert.equal(result.options, undefined);
+  const legacy = { ...base };
+  delete legacy.scheduleId;
+  delete legacy.opensAt;
+  const legacyResult = regularDish(
+    {
+      ...dish,
+      scheduleId: "tomorrow",
+      opensAt: tomorrow.opensAt,
+      options: [legacy, tomorrow],
+    },
+    now,
+  )!;
+  assert.equal(
+    legacyResult.scheduleId,
+    undefined,
+    "today's menu never inherits tomorrow's schedule",
+  );
+  assert.equal(legacyResult.opensAt, undefined);
+  assert.equal(regularDish(legacyResult, now)!.menuId, "today");
+  assert.equal(regularDish({ ...dish, options: [tomorrow] }, now), null);
+  assert.equal(
+    regularDish({ ...dish, options: [{ ...base, stock: 0 }] }, now),
+    null,
+  );
+  assert.equal(
+    regularDish(
+      { ...dish, options: [{ ...base, opensAt: "2026-10-07T04:00:00Z" }] },
+      now,
+    ),
+    null,
+  );
+});
+
+test("automatic hourly windows stop exactly at cutoff, including short last window and midnight", () => {
+  const windows = hourlyDeliveryWindows(
+    "2026-10-06T23:00:00Z",
+    "2026-10-07T01:30:00Z",
+  );
+  assert.deepEqual(windows, [
+    {
+      startsAt: "2026-10-06T23:00:00.000Z",
+      endsAt: "2026-10-07T00:00:00.000Z",
+    },
+    {
+      startsAt: "2026-10-07T00:00:00.000Z",
+      endsAt: "2026-10-07T01:00:00.000Z",
+    },
+    {
+      startsAt: "2026-10-07T01:00:00.000Z",
+      endsAt: "2026-10-07T01:30:00.000Z",
+    },
+  ]);
+  assert.equal(
+    hourlyDeliveryWindows("2026-10-07T00:00:00Z", "2026-10-07T00:00:00Z")
+      .length,
+    0,
+  );
+  const slot = {
+    id: "auto",
+    ...windows[0],
+    capacity: 0,
+    remaining: 0,
+    automatic: true,
+    enabled: true,
+  };
+  assert.equal(
+    deliverySlotAvailable(slot, Date.parse("2026-10-06T23:30:00Z")),
+    true,
+  );
+  assert.equal(
+    deliverySlotAvailable(slot, Date.parse("2026-10-07T00:00:00Z")),
+    false,
   );
 });

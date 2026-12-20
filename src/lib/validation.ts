@@ -77,6 +77,42 @@ export const productSchema = z.object({
   prepMinutes: z.number().int().min(5).max(180).default(25),
   active: z.boolean().default(true),
 });
+const menuMealSchema = z.object({
+  mealId: z.enum(["breakfast", "lunch", "dinner", "late"]),
+  stock: z.number().int().min(0).max(1000),
+  salePrice: z.number().int().min(1000).nullable(),
+  enabled: z.boolean(),
+});
+const menuProductSchema = z.object({
+  date: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .optional(),
+  productId: z.string().min(1).max(36),
+  allowPreorderTomorrow: z.boolean().default(false),
+});
+export const menuBatchSchema = menuProductSchema.extend({
+  meals: z
+    .array(menuMealSchema)
+    .min(1, "Chọn ít nhất một bữa.")
+    .max(4)
+    .refine(
+      (meals) => new Set(meals.map((m) => m.mealId)).size === meals.length,
+      "Bữa bị lặp trong danh sách.",
+    ),
+});
+// Keep existing clients submitting one meal compatible with the batch endpoint.
+export const menuSaveSchema = z.union([
+  menuBatchSchema,
+  menuProductSchema
+    .extend(menuMealSchema.shape)
+    .transform(({ date, productId, allowPreorderTomorrow, ...meal }) => ({
+      date,
+      productId,
+      allowPreorderTomorrow,
+      meals: [meal],
+    })),
+]);
 export const bankSchema = z.object({
   bankBin: z.string().regex(/^\d{6}$/),
   bankName: z.string().min(2).max(100),

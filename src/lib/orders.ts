@@ -1,3 +1,4 @@
+import { ensureAutomaticDeliverySlots } from "./automatic-delivery";
 import { ensurePreorderSchema } from "./preorder-schema";
 import { validateOrderMenu, catalogChanged } from "./preorders";
 import { type DeliverySelection } from "./preorder-domain";
@@ -234,6 +235,7 @@ export async function createOrder(user: Actor, input: Checkout) {
     console.error("Analytics schema unavailable; checkout continues.");
   });
   await ensurePreorderSchema();
+  await ensureAutomaticDeliverySlots();
   await expireOrders();
   const existing = (
     await rows<{ id: string }>(
@@ -326,7 +328,10 @@ export async function createOrder(user: Actor, input: Checkout) {
           );
         delivery = await validateOrderMenu(m, input, db, true);
         if (delivery)
-          deadline = Math.min(deadline, parseUTC(delivery.startsAt).getTime());
+          deadline = Math.min(
+            deadline,
+            parseUTC(delivery.slotDeadline).getTime(),
+          );
         meal = String(m.meal_id);
         session = String(m.session_id);
         if (Number(m.stock) < item.quantity)
