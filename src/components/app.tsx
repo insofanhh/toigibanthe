@@ -2384,11 +2384,6 @@ function Checkout() {
     [quoteError, setQuoteError] = useState(""),
     [quoteRevision, setQuoteRevision] = useState(0);
   const firstDish = cart[0]?.dish;
-  const deliveryCalendarDate = firstDish?.deliveryStartsAt
-    ? serviceDate(parseUTC(firstDish.deliveryStartsAt))
-    : firstDish?.serviceDate && firstDish.serviceDate < serverDate
-      ? serverDate
-      : firstDish?.serviceDate;
   const { data: deliveryOptions } = useLoad<Feed>(
     firstDish?.scheduleId
       ? feedPath(location, "&product=" + firstDish.id)
@@ -2490,7 +2485,7 @@ function Checkout() {
           quantity: x.quantity,
         })),
         ...location,
-        address: String(f.get("address")),
+        address: location.address,
         recipient: f.get("recipient"),
         phone: f.get("phone"),
         note: f.get("note"),
@@ -2540,13 +2535,6 @@ function Checkout() {
           )}
           {firstDish?.serviceDate && (
             <>
-              <Field label="Ngày giao (theo thực đơn, không thể chỉnh sửa)">
-                <input
-                  value={displayServiceDate(deliveryCalendarDate!)}
-                  readOnly
-                  aria-readonly="true"
-                />
-              </Field>
               <ScheduleSummary dish={firstDish} />
               {firstDish.cancelBefore && firstDish.mode === "PREORDER" && (
                 <p className="muted small">
@@ -2597,16 +2585,6 @@ function Checkout() {
             {location?.address || "Chọn địa chỉ giao"}
             <ChevronRight size={17} />
           </button>
-          <Field label="Địa chỉ chi tiết">
-            <input
-              key={location?.address}
-              name="address"
-              defaultValue={location?.address || ""}
-              placeholder="Số nhà, tên đường, tòa nhà…"
-              required
-              minLength={10}
-            />
-          </Field>
           <div className="form-row">
             <Field label="Người nhận">
               <input name="recipient" defaultValue={user.name} required />

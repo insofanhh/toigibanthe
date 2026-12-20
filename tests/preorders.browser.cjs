@@ -447,14 +447,20 @@ const user = {
     await page
       .getByRole("button", { name: "Đặt trước & thanh toán" })
       .waitFor();
-    const dateInput = page.getByLabel(
-      "Ngày giao (theo thực đơn, không thể chỉnh sửa)",
-    );
-    assert.equal(await dateInput.getAttribute("readonly"), "");
     assert.equal(
-      await dateInput.inputValue(),
-      date.split("-").reverse().join("/"),
+      await page
+        .getByLabel("Ngày giao (theo thực đơn, không thể chỉnh sửa)")
+        .count(),
+      0,
     );
+    assert.equal(
+      await page.getByLabel("Địa chỉ chi tiết", { exact: true }).count(),
+      0,
+    );
+    await page
+      .locator(".schedule-summary")
+      .getByText(date.split("-").reverse().join("/"), { exact: false })
+      .waitFor();
     await page.waitForFunction(
       () => !document.querySelector('.summary button[type="submit"]')?.disabled,
     );
@@ -473,6 +479,26 @@ const user = {
       path: ".local/preorders-check/checkout-mobile.png",
       fullPage: true,
     });
+    let submittedOrder = null;
+    await page.route("**/api/orders", async (route) => {
+      if (route.request().method() !== "POST") return route.fallback();
+      submittedOrder = route.request().postDataJSON();
+      // Keep the cart for the remaining checks; no real order is created.
+      await route.fulfill({
+        status: 409,
+        contentType: "application/json",
+        body: JSON.stringify({ error: "Kiểm tra địa chỉ giao thành công." }),
+      });
+    });
+    await page.getByRole("button", { name: "Đặt trước & thanh toán" }).click();
+    await page
+      .getByText("Kiểm tra địa chỉ giao thành công.", { exact: true })
+      .waitFor();
+    assert.equal(submittedOrder.address, "20 Võ Văn Tần, Quận 3, TP.HCM");
+    assert.equal(submittedOrder.lat, 10.7817);
+    assert.equal(submittedOrder.lng, 106.6809);
+    assert.equal(submittedOrder.serviceDate, date);
+    assert.equal(submittedOrder.deliverySlotId, "slot-lunch");
     role = "chef";
     await page.goto(base + "/chef?tab=menu&day=today");
     await page.getByRole("button", { name: "Thêm món vào bữa" }).click();
