@@ -823,6 +823,11 @@ export function DishCard({
             %
           </span>
         )}
+        {availability.preorder && (
+          <span className="dish-preorder-badge">
+            {availability.regular ? "Có nhận đặt trước" : "Đặt trước · Ngày mai"}
+          </span>
+        )}
         <button
           className={`like-button ${liked ? "liked" : ""}`}
           onClick={like}
@@ -870,19 +875,8 @@ export function DishCard({
             )}
           </span>
         </div>
-        {dish.options && (!availability.regular || availability.preorder) && (
-          <span
-            className={`status ${availability.preorder ? "preorder-tag" : ""}`}
-          >
-            {availability.regular ? "Có nhận đặt trước" : availability.label}
-          </span>
-        )}
-        {dish.options && dish.options.length > 1 && (
-          <p className="dish-meal-labels">
-            {[...new Set(dish.options.map((o) => MEAL_NAMES[o.meal]))].join(
-              " · ",
-            )}
-          </p>
+        {dish.options && !availability.regular && !availability.preorder && (
+          <span className="status">{availability.label}</span>
         )}
         <div className="dish-bottom">
           <div>

@@ -1520,6 +1520,20 @@ hr {
   padding: 3px 7px;
   border-radius: 5px;
 }
+.dish-preorder-badge {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  max-width: calc(100% - 16px);
+  padding: 3px 6px;
+  border-radius: 5px;
+  background: #e8e4ff;
+  color: #5b3b9c;
+  font-size: 9px;
+  font-weight: 400;
+  line-height: 1.4;
+  pointer-events: none;
+}
 .dish-body {
   padding: 13px 13px 12px;
 }
