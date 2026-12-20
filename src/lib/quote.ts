@@ -1,16 +1,21 @@
-import { rows, sqlDate } from "./db";
+import { ensurePreorderSchema } from "./preorder-schema";
+import { validateOrderMenu } from "./preorders";
+import type { DeliverySelection } from "./preorder-domain";
+import { rows, sqlDate, pool } from "./db";
 import { AppError } from "./http";
 import { haversine, effectivePrice, parseUTC, type Actor } from "./domain";
 import { direction } from "./goong";
 export async function quoteOrder(
   user: Actor,
-  input: {
+  input: DeliverySelection & {
     items: { menuId: string; quantity: number }[];
     lat: number;
     lng: number;
     voucher?: string;
   },
 ) {
+  await ensurePreorderSchema();
+  let delivery: Awaited<ReturnType<typeof validateOrderMenu>> = null;
   let chefId = "",
     mealId = "",
     sessionId = "",
@@ -28,14 +33,13 @@ export async function quoteOrder(
   for (const item of input.items) {
     const m = (
       await rows<any>(
-        "SELECT m.*,p.price,p.name,p.chef_id,p.active,k.is_open,c.lat,c.lng,c.radius_km,c.account_no,c.account_name,c.status,c.bank_bin,u.active owner_active,ca.active campaign_active,ca.starts_at,ca.ends_at FROM daily_menu m JOIN products p ON p.id=m.product_id JOIN kitchen_sessions k ON k.id=m.session_id JOIN chefs c ON c.id=p.chef_id JOIN users u ON u.id=c.user_id LEFT JOIN campaigns ca ON ca.id=m.campaign_id WHERE m.id=?",
+        "SELECT m.*,p.price,p.name,p.chef_id,p.active,k.is_open,k.service_date,c.lat,c.lng,c.radius_km,c.account_no,c.account_name,c.status,c.bank_bin,u.active owner_active,ca.active campaign_active,ca.starts_at,ca.ends_at FROM daily_menu m JOIN products p ON p.id=m.product_id JOIN kitchen_sessions k ON k.id=m.session_id JOIN chefs c ON c.id=p.chef_id JOIN users u ON u.id=c.user_id LEFT JOIN campaigns ca ON ca.id=m.campaign_id WHERE m.id=?",
         [item.menuId],
       )
     )[0];
     if (
       !m ||
       !m.active ||
-      !m.is_open ||
       !m.enabled ||
       m.status !== "approved" ||
       !m.owner_active ||
@@ -50,6 +54,7 @@ export async function quoteOrder(
         m.session_id !== sessionId)
     )
       throw new AppError("Giỏ phải gồm một bếp và một bữa.");
+    delivery = await validateOrderMenu(m, input, pool());
     chefId = m.chef_id;
     mealId = m.meal_id;
     sessionId = m.session_id;
@@ -109,6 +114,7 @@ export async function quoteOrder(
     discount = Math.min(subtotal, v.discount_amount);
   }
   return {
+    delivery,
     items: details,
     subtotal,
     discount,

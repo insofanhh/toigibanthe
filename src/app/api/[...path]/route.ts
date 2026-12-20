@@ -1,3 +1,13 @@
+import { copyTomorrowMenu } from "@/lib/manage";
+import {
+  adminPreorderOverview,
+  chefSchedules,
+  saveChefSchedule,
+  preorderSettings,
+  savePreorderSettings,
+  processPreorderReminders,
+} from "@/lib/preorders";
+import { deliverySelectionSchema } from "@/lib/validation";
 import { randomUUID, createHash } from "node:crypto";
 import { googleAuth } from "@/lib/google-auth";
 import { updateAccountAccess } from "@/lib/admin-user-access";
@@ -323,6 +333,9 @@ async function dispatch(req: Request) {
       { lat, lng, address: "" },
       {
         userId: user?.id,
+        day: z
+          .enum(["today", "tomorrow"])
+          .parse(url.searchParams.get("day") || "today"),
         productId: url.searchParams.get("product")?.slice(0, 36),
         chefId: url.searchParams.get("chef")?.slice(0, 36),
         meal: url.searchParams.get("meal") || undefined,
@@ -566,6 +579,7 @@ async function dispatch(req: Request) {
         user,
         point
           .extend({
+            ...deliverySelectionSchema,
             items: checkoutSchema.shape.items,
             voucher: z.string().max(30).optional(),
           })
@@ -698,7 +712,12 @@ async function dispatch(req: Request) {
           null,
       };
     await requireRole("chef");
-    if (!action && method === "GET") return chefOverview(user);
+    if (!action && method === "GET")
+      return chefOverview(user, url.searchParams.get("date") || undefined);
+    if (action === "schedules" && method === "GET")
+      return chefSchedules(user, url.searchParams.get("date") || serviceDate());
+    if (action === "schedules" && method === "POST")
+      return saveChefSchedule(user, await req.json());
     if (action === "orders" && method === "GET")
       return {
         orders: await listOrders(
@@ -751,11 +770,17 @@ async function dispatch(req: Request) {
         user,
         z.object({ isOpen: z.boolean() }).parse(await req.json()).isOpen,
       );
+    if (action === "menu-copy" && method === "POST")
+      return copyTomorrowMenu(user);
     if (action === "menu" && method === "POST")
       return saveMenu(
         user,
         z
           .object({
+            date: z
+              .string()
+              .regex(/^\d{4}-\d{2}-\d{2}$/)
+              .optional(),
             productId: z.string().max(36),
             mealId: z.enum(["breakfast", "lunch", "dinner", "late"]),
             stock: z.number().int().min(0).max(1000),
@@ -767,6 +792,12 @@ async function dispatch(req: Request) {
   }
   if (section === "admin") {
     const user = await requireRole("admin");
+    if (action === "preorders") {
+      if (id === "overview" && method === "GET") return adminPreorderOverview();
+      if (method === "GET") return preorderSettings();
+      if (method === "POST")
+        return savePreorderSettings(user, await req.json());
+    }
     if (action === "home-popups") {
       if (method === "GET") return { settings: await getHomePopupSettings() };
       if (method === "POST") {
@@ -1025,6 +1056,7 @@ async function dispatch(req: Request) {
       return { ok: true };
     }
     if (action === "meals" && method === "POST") {
+      await preorderSettings();
       const mealSchema = z.object({
         cutoff: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
         dayOffset: z.number().int().min(0).max(1),
@@ -1060,7 +1092,7 @@ async function dispatch(req: Request) {
             db,
           );
           for (const m of await rows<{ id: string; service_date: string }>(
-            "SELECT m.id,k.service_date FROM daily_menu m JOIN kitchen_sessions k ON k.id=m.session_id WHERE m.meal_id=? AND m.cutoff_at>?",
+            "SELECT m.id,k.service_date FROM daily_menu m JOIN kitchen_sessions k ON k.id=m.session_id WHERE m.meal_id=? AND m.cutoff_at>? AND NOT EXISTS (SELECT 1 FROM preorder_meals sm WHERE sm.session_id=m.session_id AND sm.meal_id=m.meal_id)",
             [b.id, sqlDate()],
             db,
           ))
@@ -1337,6 +1369,7 @@ async function dispatch(req: Request) {
     )
       throw new AppError("Không có quyền.", 401);
     await expireOrders();
+    await processPreorderReminders();
     const deliveryReminders = await processDeliveryReminders();
     await processBroadcasts();
     await processPushQueue();

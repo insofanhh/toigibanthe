@@ -1,4 +1,7 @@
 "use client";
+import type { DeliverySlot } from "@/lib/preorder-domain";
+import { nextServiceDate } from "@/lib/preorder-domain";
+import { parseUTC } from "@/lib/domain";
 import {
   createContext,
   useContext,
@@ -68,8 +71,9 @@ type Context = {
   logout: () => Promise<void>;
   deleteAccount: () => Promise<void>;
   setLocation: (value: Location) => void;
-  add: (dish: Dish) => void;
+  add: (dish: Dish, quantity?: number) => void;
   setQuantity: (id: string, n: number) => void;
+  setDeliverySlot: (slot: DeliverySlot) => void;
   clearCart: () => void;
   locationOpen: boolean;
   setLocationOpen: (open: boolean) => void;
@@ -293,6 +297,8 @@ export function Providers({ children }: { children: ReactNode }) {
         ws.onmessage = (e) => {
           try {
             const data = JSON.parse(e.data);
+            if (data.type === "catalog-changed")
+              window.dispatchEvent(new CustomEvent("tgbd:catalog-changed"));
             if (data.type === "account-access-changed") {
               toast(
                 "Quyền hoặc trạng thái tài khoản đã được cập nhật. Vui lòng đăng nhập lại nếu được yêu cầu.",
@@ -440,46 +446,61 @@ export function Providers({ children }: { children: ReactNode }) {
       active = false;
     };
   }, [ready, authReady, user, setLocation]);
-  const add = (dish: Dish) => {
+  const add = (dish: Dish, quantity = 1) => {
     if (
-      (!cart.length ||
-        (cart[0].dish.chefId === dish.chefId &&
-          cart[0].dish.meal === dish.meal &&
-          cart[0].dish.cutoffAt === dish.cutoffAt)) &&
-      (cart.find((x) => x.dish.menuId === dish.menuId)?.quantity || 0) <
-        dish.stock
+      dish.mode === "WAITING" ||
+      parseUTC(dish.cutoffAt).getTime() <= Date.now()
+    ) {
+      toast("Món chưa mở bán hoặc đã hết giờ nhận.");
+      return;
+    }
+    if (dish.mode === "PREORDER" && dish.serviceDate !== nextServiceDate()) {
+      toast(
+        "Ngày phục vụ đã chuyển sang hôm nay. Vui lòng chọn lại lịch giao.",
+      );
+      return;
+    }
+    if (dish.scheduleId && !dish.deliverySlotId) {
+      toast("Chọn khung giờ giao trước khi thêm món.");
+      return;
+    }
+    const compatible =
+      !cart.length ||
+      (cart[0].dish.chefId === dish.chefId &&
+        cart[0].dish.meal === dish.meal &&
+        cart[0].dish.cutoffAt === dish.cutoffAt &&
+        cart[0].dish.deliverySlotId === dish.deliverySlotId);
+    if (
+      !compatible &&
+      !window.confirm(
+        "Giỏ đang có món khác bếp, ngày, bữa hoặc khung giao. Xóa giỏ hiện tại để chọn lịch giao mới?",
+      )
     )
-      trackEvent("cart_add", location, {
-        productId: dish.id,
-        meal: dish.meal,
-        role: user?.role,
-      });
+      return;
+    const existing = compatible
+      ? cart.find((x) => x.dish.menuId === dish.menuId)
+      : undefined;
+    if ((existing?.quantity || 0) + quantity > Math.min(30, dish.stock)) {
+      toast("Món không còn đủ suất hoặc vượt 30 phần mỗi món.");
+      return;
+    }
+    trackEvent("cart_add", location, {
+      productId: dish.id,
+      meal: dish.meal,
+      role: user?.role,
+    });
     setCart((old) => {
-      if (
-        old.length &&
-        (old[0].dish.chefId !== dish.chefId ||
-          old[0].dish.meal !== dish.meal ||
-          old[0].dish.cutoffAt !== dish.cutoffAt)
-      ) {
-        toast(
-          "Giỏ hiện có món của bếp hoặc bữa khác. Hãy hoàn tất hoặc xóa giỏ trước.",
-        );
-        return old;
-      }
-      const exists = old.find((x) => x.dish.menuId === dish.menuId);
-      if (exists && exists.quantity >= dish.stock) {
-        toast("Món không còn đủ suất.");
-        return old;
-      }
-      toast("Đã thêm vào giỏ");
-      return exists
-        ? old.map((x) =>
+      const current = compatible ? old : [];
+      const found = current.find((x) => x.dish.menuId === dish.menuId);
+      return found
+        ? current.map((x) =>
             x.dish.menuId === dish.menuId
-              ? { ...x, quantity: x.quantity + 1 }
+              ? { dish, quantity: x.quantity + quantity }
               : x,
           )
-        : [...old, { dish, quantity: 1 }];
+        : [...current, { dish, quantity }];
     });
+    toast("Đã thêm vào giỏ");
   };
   const setQuantity = (id: string, n: number) =>
     setCart((old) =>
@@ -515,6 +536,18 @@ export function Providers({ children }: { children: ReactNode }) {
         setLocation,
         add,
         setQuantity,
+        setDeliverySlot: (slot) =>
+          setCart((old) =>
+            old.map((line) => ({
+              ...line,
+              dish: {
+                ...line.dish,
+                deliverySlotId: slot.id,
+                deliveryStartsAt: slot.startsAt,
+                deliveryEndsAt: slot.endsAt,
+              },
+            })),
+          ),
         clearCart: () => setCart([]),
         locationOpen,
         setLocationOpen,

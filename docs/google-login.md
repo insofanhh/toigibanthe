@@ -16,6 +16,12 @@ Google OAuth chạy trên server, dùng MySQL/TiDB và session hiện có. Khôn
 
 Luồng redirect trên server không dùng Google JavaScript SDK; không cần tải script Google hoặc khai báo key public phía client. Redirect URI phải khớp đầy đủ, kể cả protocol, host và port.
 
+## Chạy local
+
+Trong `.env.local`, đặt `SITE_URL=http://127.0.0.1:3000`, giữ các key Google và `AUTH_SECRET` đang có. Khởi động bằng `npm run dev -- --port 3000`, mở `http://127.0.0.1:3000/login`. Nếu chọn cổng khác, cập nhật đồng thời cổng chạy, `SITE_URL` và redirect URI đã đăng ký trong Google Cloud.
+
+`ERR_CONNECTION_REFUSED` ở cổng 3010 trong khi app chạy ở 3000 thường do `SITE_URL` trỏ sai cổng: OAuth chuyển sang host chuẩn nhưng không có server ở đó. Next dev còn có thể biểu diễn URL nội bộ là `localhost` dù header Host là `127.0.0.1`; luồng OAuth có kiểm tra riêng cho đúng host loopback và cổng trong development để tránh redirect lặp. Production vẫn kiểm tra origin theo luồng hiện có.
+
 ## Vercel
 
 Trong **Project → Settings → Environment Variables**, đặt:

@@ -1,3 +1,4 @@
+import { processPreorderReminders } from "../../src/lib/preorders";
 import { createServer } from "node:http";
 import { WebSocketServer, WebSocket } from "ws";
 import { jwtVerify } from "jose";
@@ -94,7 +95,10 @@ const outbox = setInterval(async () => {
       const payload =
         typeof e.payload === "string" ? e.payload : JSON.stringify(e.payload);
       for (const [ws, c] of clients)
-        if (c.userId === e.user_id && ws.readyState === WebSocket.OPEN) {
+        if (
+          (c.userId === e.user_id || e.user_id === "*") &&
+          ws.readyState === WebSocket.OPEN
+        ) {
           const valid = await rows(
             "SELECT u.id FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>? AND u.active=TRUE",
             [c.sessionHash, sqlDate()],
@@ -150,6 +154,7 @@ const jobs = setInterval(async () => {
     if (pushConfig().configured) await ensurePushSchema();
     await expireOrders();
     await processDeliveryReminders();
+    await processPreorderReminders();
     await processBroadcasts();
     await processPushQueue();
   } catch (e) {

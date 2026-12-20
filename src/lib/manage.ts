@@ -1,3 +1,6 @@
+import { nextServiceDate } from "./preorder-domain";
+import { ensurePreorderSchema } from "./preorder-schema";
+import { validateMenuDate, catalogChanged } from "./preorders";
 import { randomUUID } from "node:crypto";
 import { rows, exec, transaction, sqlDate, type DB } from "./db";
 import {
@@ -60,15 +63,16 @@ export async function adminChefDetail(id: string) {
     stats: stats[0],
   };
 }
-export async function chefOverview(user: Actor) {
+export async function chefOverview(user: Actor, date = serviceDate()) {
+  await ensurePreorderSchema();
+  validateMenuDate(date);
   const c = await ownedChef(user);
   const products = await rows(
     "SELECT * FROM products WHERE chef_id=? ORDER BY created_at DESC",
     [c.id],
   );
-  const date = serviceDate();
   const sessions = await rows(
-    "SELECT * FROM kitchen_sessions WHERE chef_id=? AND service_date=?",
+    "SELECT k.*,(k.is_open OR EXISTS(SELECT 1 FROM preorder_meals sm WHERE sm.session_id=k.id AND sm.state='published' AND sm.opens_at<=UTC_TIMESTAMP(3) AND sm.cutoff_at>UTC_TIMESTAMP(3))) is_open FROM kitchen_sessions k WHERE k.chef_id=? AND k.service_date=?",
     [c.id, date],
   );
   const menu = await rows(
@@ -77,25 +81,37 @@ export async function chefOverview(user: Actor) {
   );
   const stats = (
     await rows(
-      `SELECT COUNT(*) orders_count,COALESCE(SUM(CASE WHEN status="COMPLETED" THEN total ELSE 0 END),0) revenue,SUM(CASE WHEN status IN (${CHEF_PROCESSING_ORDER_STATUSES.map(() => "?").join(",")}) THEN 1 ELSE 0 END) active_orders FROM orders WHERE chef_id=?`,
+      `SELECT COUNT(*) orders_count,COALESCE(SUM(CASE WHEN status="COMPLETED" THEN total ELSE 0 END),0) revenue,SUM(CASE WHEN status IN (${CHEF_PROCESSING_ORDER_STATUSES.map(() => "?").join(",")}) AND NOT EXISTS (SELECT 1 FROM order_delivery d WHERE d.order_id=orders.id AND d.service_date>DATE(DATE_ADD(UTC_TIMESTAMP(),INTERVAL 7 HOUR))) THEN 1 ELSE 0 END) active_orders FROM orders WHERE chef_id=?`,
       [...CHEF_PROCESSING_ORDER_STATUSES, c.id],
     )
   )[0];
   return {
+    date,
     chef: c,
     products,
     session: sessions[0] || null,
     menu,
     stats,
     meals: (
-      await rows<{ id: string; cutoff_time: string; day_offset: number }>(
-        "SELECT * FROM meal_settings ORDER BY sort_order",
+      await rows<{
+        id: string;
+        cutoff_time: string;
+        day_offset: number;
+        schedule_cutoff: string | null;
+      }>(
+        "SELECT m.*,s.cutoff_at schedule_cutoff FROM meal_settings m LEFT JOIN kitchen_sessions k ON k.chef_id=? AND k.service_date=? LEFT JOIN preorder_meals s ON s.session_id=k.id AND s.meal_id=m.id ORDER BY m.sort_order",
+        [c.id, date],
       )
     ).map((m) => ({
       ...m,
-      cutoffAt: cutoffAt(date, m.cutoff_time, m.day_offset).toISOString(),
+      cutoffAt: m.schedule_cutoff
+        ? new Date(m.schedule_cutoff.replace(" ", "T") + "Z").toISOString()
+        : cutoffAt(date, m.cutoff_time, m.day_offset).toISOString(),
       disabled:
-        cutoffAt(date, m.cutoff_time, m.day_offset).getTime() <= Date.now(),
+        (m.schedule_cutoff
+          ? new Date(m.schedule_cutoff.replace(" ", "T") + "Z").getTime()
+          : cutoffAt(date, m.cutoff_time, m.day_offset).getTime()) <=
+        Date.now(),
     })),
     campaign:
       (
@@ -250,6 +266,7 @@ export async function saveBank(user: Actor, input: unknown) {
   return { ok: true };
 }
 export async function setKitchen(user: Actor, isOpen: boolean) {
+  await ensurePreorderSchema();
   const c = await ownedChef(user);
   if (c.status !== "approved") throw new AppError("Bếp chưa được duyệt.", 403);
   if (isOpen && (!c.account_no || !c.bank_bin || !c.account_name))
@@ -266,6 +283,17 @@ export async function setKitchen(user: Actor, isOpen: boolean) {
       [randomUUID(), c.id, serviceDate(), isOpen, sqlDate()],
       db,
     );
+    await exec(
+      "UPDATE preorder_meals s JOIN kitchen_sessions k ON k.id=s.session_id SET s.state=? WHERE k.chef_id=? AND k.service_date=? AND s.state=?",
+      [
+        isOpen ? "published" : "paused",
+        c.id,
+        serviceDate(),
+        isOpen ? "paused" : "published",
+      ],
+      db,
+    );
+    await catalogChanged(db);
     if (Boolean(previous?.is_open) !== isOpen) {
       await audit(db, user, "kitchen.toggle", String(c.id), {
         isOpen,
@@ -284,11 +312,16 @@ export async function saveMenu(
     stock: number;
     salePrice: number | null;
     enabled: boolean;
+    date?: string;
   },
 ) {
+  await ensurePreorderSchema();
+  const date = input.date || serviceDate();
+  validateMenuDate(date);
   const c = await ownedChef(user);
   if (c.status !== "approved") throw new AppError("Bếp chưa được duyệt.", 403);
   return transaction(async (db) => {
+    await rows("SELECT id FROM chefs WHERE id=? FOR UPDATE", [c.id], db);
     const p = (
       await rows<{ price: number }>(
         "SELECT price FROM products WHERE id=? AND chef_id=? AND active=TRUE",
@@ -305,7 +338,14 @@ export async function saveMenu(
       )
     )[0];
     if (!m) throw new AppError("Bữa không hợp lệ.");
-    const deadline = cutoffAt(serviceDate(), m.cutoff_time, m.day_offset);
+    const [schedule] = await rows<{ cutoff_at: string }>(
+      "SELECT s.cutoff_at FROM preorder_meals s JOIN kitchen_sessions k ON k.id=s.session_id WHERE k.chef_id=? AND k.service_date=? AND s.meal_id=?",
+      [c.id, date, input.mealId],
+      db,
+    );
+    const deadline = schedule
+      ? new Date(schedule.cutoff_at.replace(" ", "T") + "Z")
+      : cutoffAt(date, m.cutoff_time, m.day_offset);
     if (deadline.getTime() <= Date.now())
       throw new AppError("Bữa đã hết giờ nhận.");
     if (input.salePrice && input.salePrice >= p.price)
@@ -321,13 +361,13 @@ export async function saveMenu(
       throw new AppError("Hiện chưa có sự kiện sale.");
     await exec(
       "INSERT INTO kitchen_sessions VALUES (?,?,?,?,?) ON DUPLICATE KEY UPDATE chef_id=VALUES(chef_id)",
-      [randomUUID(), c.id, serviceDate(), false, sqlDate()],
+      [randomUUID(), c.id, date, false, sqlDate()],
       db,
     );
     const k = (
       await rows<{ id: string }>(
         "SELECT id FROM kitchen_sessions WHERE chef_id=? AND service_date=?",
-        [c.id, serviceDate()],
+        [c.id, date],
         db,
       )
     )[0];
@@ -348,8 +388,9 @@ export async function saveMenu(
     );
     await audit(db, user, "menu.saved", String(c.id), {
       ...input,
-      serviceDate: serviceDate(),
+      serviceDate: date,
     });
+    await catalogChanged(db);
     await analyticsLive(db, String(c.id));
     return { ok: true };
   });
@@ -394,4 +435,79 @@ export async function adminOverview() {
       await rows('SELECT value FROM platform_settings WHERE id="delivery"')
     )[0]?.value,
   };
+}
+
+export async function copyTomorrowMenu(user: Actor) {
+  await ensurePreorderSchema();
+  const c = await ownedChef(user);
+  if (c.status !== "approved") throw new AppError("Bếp chưa được duyệt.", 403);
+  return transaction(async (db) => {
+    await rows("SELECT id FROM chefs WHERE id=? FOR UPDATE", [c.id], db);
+    const source = await rows<any>(
+      "SELECT m.* FROM daily_menu m JOIN kitchen_sessions k ON k.id=m.session_id JOIN products p ON p.id=m.product_id WHERE k.chef_id=? AND k.service_date=? AND p.active=TRUE",
+      [c.id, serviceDate()],
+      db,
+    );
+    if (!source.length) throw new AppError("Hôm nay chưa có món để sao chép.");
+    await exec(
+      "INSERT INTO kitchen_sessions VALUES (?,?,?,?,?) ON DUPLICATE KEY UPDATE chef_id=VALUES(chef_id)",
+      [randomUUID(), c.id, nextServiceDate(), false, sqlDate()],
+      db,
+    );
+    const [session] = await rows<any>(
+      "SELECT id FROM kitchen_sessions WHERE chef_id=? AND service_date=?",
+      [c.id, nextServiceDate()],
+      db,
+    );
+    if (
+      (
+        await rows(
+          "SELECT id FROM preorder_meals WHERE session_id=? AND state<>'draft' LIMIT 1",
+          [session.id],
+          db,
+        )
+      ).length
+    )
+      throw new AppError(
+        "Ngày mai đã có bữa được đăng. Hãy thêm món trực tiếp để không thay đổi thực đơn đang nhận đơn bằng thao tác sao chép.",
+      );
+    for (const item of source) {
+      const [meal] = await rows<any>(
+        "SELECT * FROM meal_settings WHERE id=?",
+        [item.meal_id],
+        db,
+      );
+      // Existing tomorrow menus and their reserved stock are never overwritten.
+      await exec(
+        "INSERT IGNORE INTO daily_menu VALUES (?,?,?,?,?,?,?,?,?)",
+        [
+          randomUUID(),
+          session.id,
+          item.product_id,
+          item.meal_id,
+          sqlDate(
+            cutoffAt(nextServiceDate(), meal.cutoff_time, meal.day_offset),
+          ),
+          item.stock,
+          null,
+          null,
+          true,
+        ],
+        db,
+      );
+    }
+    await exec(
+      "INSERT INTO audit_logs VALUES (?,?,?,?,?,?)",
+      [
+        randomUUID(),
+        user.id,
+        "menu.copy-tomorrow",
+        String(c.id),
+        JSON.stringify({ count: source.length }),
+        sqlDate(),
+      ],
+      db,
+    );
+    return { ok: true };
+  });
 }

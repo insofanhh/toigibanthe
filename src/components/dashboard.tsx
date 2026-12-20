@@ -1,4 +1,11 @@
 "use client";
+import {
+  ChefScheduleSettings,
+  AdminPreorderSettings,
+  AdminPreorderMonitor,
+} from "./preorder-settings";
+import { nextServiceDate, displayServiceDate } from "@/lib/preorder-domain";
+import { serviceDate } from "@/lib/domain";
 import { AnimatedValue } from "./animated-value";
 import {
   useRegistrationAlerts,
@@ -358,10 +365,21 @@ export function ChefDashboard() {
     params = useSearchParams(),
     router = useRouter(),
     tab = params.get("tab") || "overview",
-    orderFilter = params.get("filter") === "active" ? "active" : "all",
-    { data, error, reload } = useLoad(user?.role === "chef" ? "chef" : null, [
-      revision,
-    ]),
+    orderFilter =
+      params.get("filter") === "active"
+        ? "active"
+        : params.get("filter") === "preorder"
+          ? "preorder"
+          : "all",
+    menuDay = params.get("day") === "tomorrow" ? "tomorrow" : "today",
+    menuDate =
+      tab === "menu" && menuDay === "tomorrow"
+        ? nextServiceDate()
+        : serviceDate(),
+    { data, error, reload } = useLoad(
+      user?.role === "chef" ? "chef?date=" + menuDate : null,
+      [revision],
+    ),
     {
       data: orders,
       error: ordersError,
@@ -396,8 +414,14 @@ export function ChefDashboard() {
       </div>
     );
   const c = data.chef;
-  const displayedOrders =
-    (orderFilter === "active" ? activeOrders?.orders : orders?.orders) || [];
+  const displayedOrders = (
+    (orderFilter === "active" ? activeOrders?.orders : orders?.orders) || []
+  ).filter(
+    (o: any) =>
+      orderFilter !== "preorder" ||
+      (o.was_preorder &&
+        !["COMPLETED", "CANCELLED", "REJECTED", "EXPIRED"].includes(o.status)),
+  );
   const listLoading = orderFilter === "active" ? activeLoading : ordersLoading;
   const listError = orderFilter === "active" ? activeError : ordersError;
   function setTab(next: string) {
@@ -431,7 +455,7 @@ export function ChefDashboard() {
         items={[
           ["overview", "Tổng quan", BarChart3],
           ["orders", "Đơn hàng", ShoppingBag],
-          ["menu", "Thực đơn hôm nay", CalendarDays],
+          ["menu", "Thực đơn", CalendarDays],
           ["products", "Sản phẩm", Utensils],
           ["settings", "Cài đặt", Settings],
         ]}
@@ -473,7 +497,7 @@ export function ChefDashboard() {
           {ordersError && <Notice error>{ordersError}</Notice>}
           {!orders && !ordersError && <PageLoading label="Đang tải đơn…" />}
           {orders?.orders.slice(0, 5).map((o: any) => (
-            <OrderCard key={o.id} order={o} />
+            <OrderCard key={o.id} order={o} chef />
           ))}
           {orders && !orders.orders.length && (
             <Empty
@@ -502,6 +526,13 @@ export function ChefDashboard() {
             >
               Đang xử lý
             </Link>
+            <Link
+              href="/chef?tab=orders&filter=preorder"
+              className={orderFilter === "preorder" ? "active" : ""}
+              scroll={false}
+            >
+              Đặt trước
+            </Link>
           </div>
           <Notice>
             Đơn đã thanh toán qua SePay sẽ chờ bếp nhận. Mở chi tiết đơn để
@@ -518,7 +549,7 @@ export function ChefDashboard() {
               </div>
             ) : displayedOrders.length ? (
               displayedOrders.map((o: any) => (
-                <OrderCard key={o.id} order={o} />
+                <OrderCard key={o.id} order={o} chef />
               ))
             ) : (
               <Empty
@@ -576,22 +607,48 @@ export function ChefDashboard() {
       )}
       {tab === "menu" && (
         <>
-          <div className="panel toggle-row">
-            <div>
-              <strong>
-                Bếp hôm nay {data.session?.is_open ? "đang mở" : "đang đóng"}
-              </strong>
-              <small>Món chỉ xuất hiện khi bếp mở và bữa còn giờ nhận</small>
-            </div>
-            <Button
-              secondary={Boolean(data.session?.is_open)}
-              onClick={() =>
-                void run("chef/kitchen", { isOpen: !data.session?.is_open })
-              }
+          <div className="order-filters day-selector">
+            <Link
+              href="/chef?tab=menu&day=today"
+              className={menuDay === "today" ? "active" : ""}
+              scroll={false}
             >
-              {data.session?.is_open ? "Đóng bếp" : "Mở bếp hôm nay"}
-            </Button>
+              Hôm nay
+            </Link>
+            <Link
+              href="/chef?tab=menu&day=tomorrow"
+              className={menuDay === "tomorrow" ? "active" : ""}
+              scroll={false}
+            >
+              Ngày mai
+            </Link>
           </div>
+          <p className="schedule-date">
+            Ngày phục vụ: <strong>{displayServiceDate(menuDate)}</strong>
+          </p>
+          {menuDay === "tomorrow" && (
+            <Button secondary onClick={() => void run("chef/menu-copy", {})}>
+              Sao chép món hôm nay vào bản nháp ngày mai
+            </Button>
+          )}
+          {menuDay === "today" && (
+            <div className="panel toggle-row">
+              <div>
+                <strong>
+                  Bếp hôm nay {data.session?.is_open ? "đang mở" : "đang đóng"}
+                </strong>
+                <small>Món chỉ xuất hiện khi bếp mở và bữa còn giờ nhận</small>
+              </div>
+              <Button
+                secondary={Boolean(data.session?.is_open)}
+                onClick={() =>
+                  void run("chef/kitchen", { isOpen: !data.session?.is_open })
+                }
+              >
+                {data.session?.is_open ? "Đóng bếp" : "Mở bếp hôm nay"}
+              </Button>
+            </div>
+          )}
           {!c.account_no && (
             <Notice>
               Nhập tài khoản ngân hàng trong Cài đặt trước khi mở bếp.
@@ -611,15 +668,24 @@ export function ChefDashboard() {
           </div>
           {menuForm && (
             <MenuForm
+              key={menuDate}
               data={data}
               initial={menuForm}
               onClose={() => setMenuForm(null)}
               onSave={() => {
                 setMenuForm(null);
                 reload();
+                refresh();
               }}
             />
           )}
+          <ChefScheduleSettings
+            date={menuDate}
+            onSaved={() => {
+              reload();
+              refresh();
+            }}
+          />
           {data.meals.map((m: any) => (
             <div className="panel" key={m.id}>
               <div className="spread">
@@ -908,6 +974,7 @@ function MenuForm({
     setBusy(true);
     try {
       await post("chef/menu", {
+        date: data.date,
         productId: f.get("product"),
         mealId: f.get("meal"),
         stock: Number(f.get("stock")),
@@ -1264,7 +1331,12 @@ export function AdminDashboard() {
           )
         ) : (
           <>
-            {tab === "overview" && <AdminOverview onNavigate={navigateAdmin} />}
+            {tab === "overview" && (
+              <>
+                <AdminOverview onNavigate={navigateAdmin} />
+                <AdminPreorderMonitor />
+              </>
+            )}
             {tab === "users" && <AdminUsers />}
             {tab === "chefs" && <AdminChefs onNavigate={navigateAdmin} />}
             {tab === "products" && <AdminProducts onNavigate={navigateAdmin} />}
@@ -1278,6 +1350,7 @@ export function AdminDashboard() {
                     refresh();
                   }}
                 />
+                <AdminPreorderSettings />
                 <AdminHomePopups />
                 <form
                   className="panel form narrow"

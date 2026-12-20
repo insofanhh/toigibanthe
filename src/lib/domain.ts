@@ -1,3 +1,4 @@
+import type { MenuOption, DeliverySlot } from "./preorder-domain";
 export const MEALS = ["breakfast", "lunch", "dinner", "late"] as const;
 export type MealId = (typeof MEALS)[number];
 export const MEAL_NAMES: Record<MealId, string> = {
@@ -130,6 +131,16 @@ export type Dish = {
   cutoffAt: string;
   prepMinutes: number;
   liked: boolean;
+  serviceDate?: string;
+  options?: MenuOption[];
+  scheduleId?: string;
+  opensAt?: string;
+  cancelBefore?: string;
+  mode?: MenuOption["mode"];
+  slots?: DeliverySlot[];
+  deliverySlotId?: string;
+  deliveryStartsAt?: string;
+  deliveryEndsAt?: string;
 };
 export type ChefCard = {
   id: string;
@@ -163,6 +174,7 @@ export type Feed = {
     image_url: string | null;
     href: string;
   }[];
+  serviceDate?: string;
   serverNow: string;
   hasMore: boolean;
   cursor: number | null;

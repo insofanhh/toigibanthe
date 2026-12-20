@@ -1,6 +1,34 @@
 import type { JWTPayload } from "jose";
 import { AppError } from "./http";
 
+/** Next dev can normalize the internal URL to localhost while Host remains 127.0.0.1. */
+export function googleRequestOrigin(
+  request: Request,
+  siteUrl: string,
+  development = false,
+) {
+  const actual = new URL(request.url);
+  if (development) {
+    try {
+      const canonical = new URL(siteUrl);
+      const loopback = (host: string) =>
+        host === "localhost" || host === "127.0.0.1";
+      if (
+        loopback(actual.hostname) &&
+        loopback(canonical.hostname) &&
+        actual.protocol === canonical.protocol &&
+        actual.port === canonical.port &&
+        request.headers.get("host")?.toLowerCase() ===
+          canonical.host.toLowerCase()
+      )
+        return canonical.origin;
+    } catch {
+      // Configuration validation in the OAuth handler reports invalid SITE_URL.
+    }
+  }
+  return actual.origin;
+}
+
 export function safeLoginNext(value: string | null | undefined) {
   if (
     !value ||

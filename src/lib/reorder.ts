@@ -1,3 +1,6 @@
+import { ensurePreorderSchema } from "./preorder-schema";
+import { deliverySlots, preorderSettings } from "./preorders";
+import { nextServiceDate, scheduleMode } from "./preorder-domain";
 import { rows } from "./db";
 import { getOrder } from "./orders";
 import { AppError } from "./http";
@@ -39,6 +42,11 @@ type Product = {
   account_name: string;
 };
 type Menu = {
+  service_date: string;
+  schedule_id: string | null;
+  schedule_state: string;
+  scheduled_opens_at: string;
+  preorder_enabled: number;
   id: string;
   product_id: string;
   meal_id: MealId;
@@ -58,6 +66,8 @@ export async function getReorderOptions(
   orderId: string,
   location: { lat: number; lng: number },
 ): Promise<ReorderResult> {
+  await ensurePreorderSchema();
+  const settings = await preorderSettings();
   const order = await getOrder(orderId, user);
   if (order.user_id !== user.id)
     throw new AppError("Chỉ khách đặt đơn được đặt lại món.", 403);
@@ -77,14 +87,33 @@ export async function getReorderOptions(
   previousDay.setUTCDate(previousDay.getUTCDate() - 1);
   const menus = products.length
     ? await rows<Menu>(
-        `SELECT m.*,k.is_open,ca.active campaign_active,ca.starts_at,ca.ends_at
+        `SELECT m.*,k.is_open,k.service_date,sm.id schedule_id,sm.state schedule_state,sm.opens_at scheduled_opens_at,sm.preorder_enabled,ca.active campaign_active,ca.starts_at,ca.ends_at
      FROM daily_menu m JOIN kitchen_sessions k ON k.id=m.session_id
-     JOIN meal_settings ms ON ms.id=m.meal_id LEFT JOIN campaigns ca ON ca.id=m.campaign_id
+     JOIN meal_settings ms ON ms.id=m.meal_id LEFT JOIN preorder_meals sm ON sm.session_id=k.id AND sm.meal_id=m.meal_id LEFT JOIN campaigns ca ON ca.id=m.campaign_id
      WHERE m.product_id IN (${products.map(() => "?").join(",")})
-     AND (k.service_date=? OR (k.service_date=? AND ms.day_offset=1))`,
-        [...products.map((p) => p.product_id), date, serviceDate(previousDay)],
+     AND (k.service_date=? OR (k.service_date=? AND ms.day_offset=1) OR k.service_date=?)`,
+        [
+          ...products.map((p) => p.product_id),
+          date,
+          serviceDate(previousDay),
+          nextServiceDate(),
+        ],
       )
     : [];
+  const slots = await deliverySlots(
+    menus.flatMap((m) => (m.schedule_id ? [m.schedule_id] : [])),
+  );
+  const mode = (m: Menu) =>
+    m.schedule_id
+      ? scheduleMode(
+          m.service_date,
+          m.scheduled_opens_at,
+          m.cutoff_at,
+          Boolean(m.preorder_enabled) && settings.enabled,
+        )
+      : m.service_date === nextServiceDate()
+        ? null
+        : "REGULAR";
   const time = Date.now();
   return {
     serverNow: new Date(time).toISOString(),
@@ -93,6 +122,8 @@ export async function getReorderOptions(
         .filter((m) => m.product_id === p.product_id)
         .sort(
           (a, b) =>
+            Number(a.service_date === nextServiceDate()) -
+              Number(b.service_date === nextServiceDate()) ||
             Number(b.meal_id === p.original_meal) -
               Number(a.meal_id === p.original_meal) ||
             parseUTC(a.cutoff_at).getTime() - parseUTC(b.cutoff_at).getTime() ||
@@ -109,7 +140,19 @@ export async function getReorderOptions(
         reason = "Bếp chưa cấu hình tài khoản nhận tiền.";
       else if (!candidates.length)
         reason = "Bếp chưa thêm món vào thực đơn đang nhận đặt.";
-      const open = candidates.filter((m) => m.is_open);
+      const open = candidates.filter((m) =>
+        m.schedule_id
+          ? m.schedule_state === "published" &&
+            mode(m) &&
+            mode(m) !== "WAITING" &&
+            slots[m.schedule_id]?.some(
+              (s) =>
+                s.enabled &&
+                s.remaining > 0 &&
+                parseUTC(s.startsAt).getTime() > time,
+            )
+          : m.is_open && m.service_date !== nextServiceDate(),
+      );
       const enabled = open.filter((m) => m.enabled);
       const inTime = enabled.filter(
         (m) => parseUTC(m.cutoff_at).getTime() > time,
@@ -141,7 +184,7 @@ export async function getReorderOptions(
           ? effectivePrice(p.price, selected.sale_price, Boolean(campaign))
           : null,
         href: selected
-          ? `/dishes/${encodeURIComponent(p.product_id)}?menu=${encodeURIComponent(selected.id)}`
+          ? `/dishes/${encodeURIComponent(p.product_id)}?menu=${encodeURIComponent(selected.id)}&day=${mode(selected) === "PREORDER" ? "tomorrow" : "today"}`
           : null,
       };
     }),

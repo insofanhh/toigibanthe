@@ -5,7 +5,11 @@ import { hash } from "bcryptjs";
 import { createSession } from "./auth";
 import { exec, rows, sqlDate, transaction, type DB } from "./db";
 import { AppError } from "./http";
-import { googleProfile, safeLoginNext } from "./google-auth-domain";
+import {
+  googleProfile,
+  safeLoginNext,
+  googleRequestOrigin,
+} from "./google-auth-domain";
 import type { Actor } from "./domain";
 import { createAccount } from "./account-registration";
 import { ensureRegistrationAlertSchema } from "./admin-registration-alerts";
@@ -177,13 +181,18 @@ async function resolveUser(
 
 export async function googleAuth(request: Request, action?: string) {
   const url = new URL(request.url);
+  const requestOrigin = googleRequestOrigin(
+    request,
+    process.env.SITE_URL || url.origin,
+    process.env.NODE_ENV === "development",
+  );
   if (action === "config") return { configured: googleConfigured() };
   const jar = await cookies();
   try {
     const cfg = config();
     if (!action) {
       // OAuth must start on the canonical host so the state cookie returns to the same host.
-      if (url.origin !== cfg.origin)
+      if (requestOrigin !== cfg.origin)
         return redirect(new URL("/api/auth/google" + url.search, cfg.origin));
       const state = randomBytes(32).toString("base64url");
       const nonce = randomBytes(32).toString("base64url");
@@ -287,6 +296,6 @@ export async function googleAuth(request: Request, action?: string) {
             ? "inactive"
             : "failed";
     // Never expose Google codes, tokens, secrets or database errors in the redirect.
-    return redirect(new URL("/login?google_error=" + reason, url.origin));
+    return redirect(new URL("/login?google_error=" + reason, requestOrigin));
   }
 }

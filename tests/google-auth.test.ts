@@ -1,6 +1,37 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { googleProfile, safeLoginNext } from "../src/lib/google-auth-domain";
+import {
+  googleProfile,
+  safeLoginNext,
+  googleRequestOrigin,
+} from "../src/lib/google-auth-domain";
+
+test("local canonical host accepts Next dev's internal localhost without redirecting in a loop", () => {
+  const canonical = "http://127.0.0.1:3000";
+  const request = new Request("http://localhost:3000/api/auth/google", {
+    headers: { host: "127.0.0.1:3000" },
+  });
+  assert.equal(googleRequestOrigin(request, canonical, true), canonical);
+  assert.equal(
+    googleRequestOrigin(request, canonical, false),
+    "http://localhost:3000",
+  );
+  assert.equal(
+    googleRequestOrigin(request, "http://127.0.0.1:3010", true),
+    "http://localhost:3000",
+  );
+  const otherHost = new Request(request.url, {
+    headers: { host: "other.example:3000" },
+  });
+  assert.equal(
+    googleRequestOrigin(otherHost, canonical, true),
+    "http://localhost:3000",
+  );
+  assert.equal(
+    googleRequestOrigin(request, "https://www.toigibando.app", true),
+    "http://localhost:3000",
+  );
+});
 
 test("Login return paths cannot leave the app, including normalized double slashes", () => {
   for (const value of [

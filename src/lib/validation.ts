@@ -19,7 +19,16 @@ export const signupSchema = loginSchema.extend({
   password: z.string().min(10, "Mật khẩu cần ít nhất 10 ký tự.").max(128),
   next: z.string().max(1000).optional(),
 });
+export const deliverySelectionSchema = {
+  deliverySlotId: z.string().min(1).max(36).optional(),
+  serviceDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .optional(),
+  expectedPreorder: z.boolean().optional(),
+};
 export const checkoutSchema = point.extend({
+  ...deliverySelectionSchema,
   items: z
     .array(
       z.object({

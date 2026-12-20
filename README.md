@@ -212,4 +212,7 @@ Dashboard Tổng quan có bộ lọc kỳ/khu vực/bữa, chỉ số toàn hệ
 
 Tab Users có badge `+N user` cho đăng ký mới chưa xem, cập nhật qua WebSocket và lưu theo từng admin. Cấu hình database và quy tắc đã xem tại [docs/admin-registration-alerts.md](docs/admin-registration-alerts.md).
 
-Chưa triển khai OTP, reset mật khẩu email, GPS người giao, quyết toán phí nền tảng và menu copy. Danh sách quản lý dashboard hiện giới hạn; cần phân trang và đo tải với dữ liệu production. Manifest hỗ trợ thêm màn hình chính; chưa có offline checkout. Chính sách vận hành cần chủ sản phẩm hoàn thiện trước công khai.
+Chưa triển khai OTP, reset mật khẩu email, GPS người giao, quyết toán phí nền tảng. Danh sách quản lý dashboard hiện giới hạn; cần phân trang và đo tải với dữ liệu production. Manifest hỗ trợ thêm màn hình chính; chưa có offline checkout. Chính sách vận hành cần chủ sản phẩm hoàn thiện trước công khai.
+
+
+Đặt trước chỉ cho ngày mai, gộp món theo bữa và chọn khung giao: xem [docs/preorders.md](docs/preorders.md). Migration bổ sung `017_preorders.sql`; không cần biến môi trường mới.

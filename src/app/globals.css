@@ -3182,6 +3182,175 @@ hr {
 .delivery-stop-heading small {
   margin-bottom: 0;
 }
+.day-selector {
+  margin: 18px 0;
+}
+.preorder-tag {
+  background: #e8e4ff;
+  color: #5b3b9c;
+  margin: 7px 0 3px;
+  max-width: 100%;
+  white-space: normal;
+}
+.dish-meal-labels {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.6;
+  margin: 6px 0;
+}
+.schedule-date,
+.schedule-summary span {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.schedule-summary {
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--mint);
+  margin: 12px 0;
+  display: grid;
+  gap: 6px;
+}
+.order-delivery-label {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.menu-choice-dialog {
+  height: auto;
+  max-height: 85dvh;
+  overflow-y: auto;
+}
+.menu-choice-dialog > .button {
+  width: 100%;
+  margin-top: 18px;
+}
+.menu-choice-dialog > .field {
+  margin-top: 18px;
+}
+.menu-choice-meals fieldset {
+  border: 0;
+  padding: 0;
+  margin: 20px 0 0;
+}
+.menu-choice-meals legend {
+  font-size: 14px;
+  font-weight: 500;
+  margin-bottom: 10px;
+}
+.delivery-slot-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+}
+.delivery-slot-option {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  cursor: pointer;
+}
+.delivery-slot-option.selected {
+  border-color: var(--green);
+  background: var(--mint);
+}
+.delivery-slot-option.unavailable {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.delivery-slot-option input[type="radio"] {
+  width: 16px;
+  height: 16px;
+  min-height: 0;
+  flex-shrink: 0;
+  margin: 2px 0 0;
+  accent-color: var(--green);
+}
+.delivery-slot-option strong {
+  display: block;
+  font-size: 12px;
+  line-height: 1.5;
+  font-weight: 500;
+}
+.delivery-slot-option small {
+  display: block;
+  font-size: 11px;
+  color: var(--muted);
+  margin-top: 5px;
+  line-height: 1.5;
+}
+.schedule-settings {
+  margin: 22px 0;
+}
+.schedule-settings > p {
+  margin-bottom: 16px;
+  line-height: 1.6;
+}
+.meal-schedule-editor summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  cursor: pointer;
+  font-size: 14px;
+}
+.meal-schedule-editor > form {
+  margin-top: 16px;
+}
+.slot-editor-list {
+  display: grid;
+  gap: 14px;
+}
+.slot-editor-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr auto;
+  gap: 10px;
+  align-items: end;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 12px;
+}
+.slot-editor-row .field,
+.preorder-opening-row .field {
+  min-width: 0;
+}
+.slot-editor-row input {
+  width: 100%;
+  min-width: 0;
+}
+.slot-editor-row .label-checkbox {
+  margin: 0 0 12px;
+}
+.preorder-opening-row {
+  display: grid;
+  grid-template-columns: 100px 1fr 1fr 140px;
+  align-items: center;
+  gap: 12px;
+}
+@media (max-width: 600px) {
+  .slot-editor-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .preorder-opening-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    border-bottom: 1px solid var(--line);
+    padding-bottom: 14px;
+  }
+  .preorder-opening-row > strong {
+    grid-column: 1 / -1;
+    font-size: 13px;
+  }
+}
 .delivery-call-button {
   display: inline-flex;
   align-items: center;

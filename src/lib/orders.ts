@@ -1,3 +1,6 @@
+import { ensurePreorderSchema } from "./preorder-schema";
+import { validateOrderMenu, catalogChanged } from "./preorders";
+import { type DeliverySelection } from "./preorder-domain";
 import { randomUUID, randomBytes } from "node:crypto";
 import type { PoolConnection } from "mysql2/promise";
 import { rows, exec, transaction, sqlDate, type DB } from "./db";
@@ -10,6 +13,7 @@ import {
   TERMINAL,
   ACTIVE_ORDER_STATUSES,
   CHEF_PROCESSING_ORDER_STATUSES,
+  serviceDate,
   type Actor,
 } from "./domain";
 import { notify } from "./notifications";
@@ -29,7 +33,7 @@ import {
   createCancellationRefundRequest,
   attachPaymentRequestSummaries,
 } from "./payment-request-store";
-export type Checkout = {
+export type Checkout = DeliverySelection & {
   items: { menuId: string; quantity: number }[];
   address: string;
   lat: number;
@@ -84,17 +88,24 @@ export type OrderRecord = {
   voucher_id: string | null;
   payment_request_status?: string | null;
   payment_request_kind?: string | null;
+  service_date?: string;
+  was_preorder?: number;
+  delivery_starts_at?: string;
+  delivery_ends_at?: string;
+  scheduled_opens_at?: string;
+  cancel_before?: string;
   items?: unknown[];
   events?: unknown[];
 };
 const orderSQL =
-  'SELECT o.*,c.name chef_name,c.avatar_url chef_avatar,c.address chef_address,c.user_id chef_user_id,COALESCE(ps.automatic,0) automatic_payment,(SELECT COALESCE(SUM(t.amount),0) FROM sepay_transactions t WHERE t.order_id=o.id AND t.result IN ("PARTIAL","PAID","OVERPAID")) received_amount FROM orders o JOIN chefs c ON c.id=o.chef_id LEFT JOIN sepay_order_settings ps ON ps.order_id=o.id';
+  'SELECT o.*,d.service_date,d.was_preorder,d.starts_at delivery_starts_at,d.ends_at delivery_ends_at,d.opens_at scheduled_opens_at,d.cancel_before,c.name chef_name,c.avatar_url chef_avatar,c.address chef_address,c.user_id chef_user_id,COALESCE(ps.automatic,0) automatic_payment,(SELECT COALESCE(SUM(t.amount),0) FROM sepay_transactions t WHERE t.order_id=o.id AND t.result IN ("PARTIAL","PAID","OVERPAID")) received_amount FROM orders o JOIN chefs c ON c.id=o.chef_id LEFT JOIN sepay_order_settings ps ON ps.order_id=o.id LEFT JOIN order_delivery d ON d.order_id=o.id';
 export async function getOrder(
   id: string,
   user: Actor,
   db?: DB,
   lock = false,
 ): Promise<OrderRecord> {
+  await ensurePreorderSchema();
   await ensureSePaySchema();
   const result = (
     await rows<OrderRecord>(
@@ -140,6 +151,7 @@ async function release(db: DB, order: OrderRecord) {
       [item.quantity, item.menu_id],
       db,
     );
+  await catalogChanged(db);
   if (order.voucher_id) {
     await exec(
       "DELETE FROM voucher_redemptions WHERE order_id=?",
@@ -154,6 +166,7 @@ async function release(db: DB, order: OrderRecord) {
   }
 }
 export async function expireOrders() {
+  await ensurePreorderSchema();
   await ensureSePaySchema();
   const pending = await rows<{ id: string }>(
     'SELECT id FROM orders WHERE status="PLACED" AND expires_at<? LIMIT 100',
@@ -220,6 +233,7 @@ export async function createOrder(user: Actor, input: Checkout) {
     track = false;
     console.error("Analytics schema unavailable; checkout continues.");
   });
+  await ensurePreorderSchema();
   await expireOrders();
   const existing = (
     await rows<{ id: string }>(
@@ -283,6 +297,7 @@ export async function createOrder(user: Actor, input: Checkout) {
       if (distance > Number(c.radius_km))
         throw new AppError("Địa chỉ nằm ngoài bán kính giao của bếp.");
       const selected = [];
+      let delivery: Awaited<ReturnType<typeof validateOrderMenu>> = null;
       let subtotal = 0,
         meal = "",
         session = "",
@@ -292,7 +307,7 @@ export async function createOrder(user: Actor, input: Checkout) {
       )) {
         const m = (
           await rows<Record<string, unknown>>(
-            "SELECT m.*,p.name,p.image_url,p.price,p.active,p.chef_id,k.is_open,ca.name campaign_name,ca.active campaign_active,ca.starts_at,ca.ends_at FROM daily_menu m JOIN products p ON p.id=m.product_id JOIN kitchen_sessions k ON k.id=m.session_id LEFT JOIN campaigns ca ON ca.id=m.campaign_id WHERE m.id=? FOR UPDATE",
+            "SELECT m.*,p.name,p.image_url,p.price,p.active,p.chef_id,k.is_open,k.service_date,ca.name campaign_name,ca.active campaign_active,ca.starts_at,ca.ends_at FROM daily_menu m JOIN products p ON p.id=m.product_id JOIN kitchen_sessions k ON k.id=m.session_id LEFT JOIN campaigns ca ON ca.id=m.campaign_id WHERE m.id=? FOR UPDATE",
             [item.menuId],
             db,
           )
@@ -301,7 +316,6 @@ export async function createOrder(user: Actor, input: Checkout) {
           !m ||
           m.chef_id !== chef.id ||
           !m.active ||
-          !m.is_open ||
           !m.enabled ||
           parseUTC(String(m.cutoff_at)).getTime() <= Date.now()
         )
@@ -310,6 +324,9 @@ export async function createOrder(user: Actor, input: Checkout) {
           throw new AppError(
             "Giỏ hàng chỉ được gồm một bếp và một bữa của cùng ngày.",
           );
+        delivery = await validateOrderMenu(m, input, db, true);
+        if (delivery)
+          deadline = Math.min(deadline, parseUTC(delivery.startsAt).getTime());
         meal = String(m.meal_id);
         session = String(m.session_id);
         if (Number(m.stock) < item.quantity)
@@ -424,6 +441,23 @@ export async function createOrder(user: Actor, input: Checkout) {
         ],
         db,
       );
+      if (delivery)
+        await exec(
+          "INSERT INTO order_delivery VALUES (?,?,?,?,?,?,?,?,?)",
+          [
+            id,
+            delivery.scheduleId,
+            delivery.slotId,
+            delivery.serviceDate,
+            delivery.wasPreorder,
+            delivery.opensAt,
+            delivery.startsAt,
+            delivery.endsAt,
+            delivery.cancelBefore,
+          ],
+          db,
+        );
+      await catalogChanged(db);
       const automatic = await automaticPayment(chef.id, db);
       await exec(
         "INSERT INTO sepay_order_settings VALUES (?,?)",
@@ -547,6 +581,10 @@ export async function listOrders(
     values.push(user.id);
   }
   if (activeOnly) {
+    if (chefMode) {
+      conditions.push("(d.service_date IS NULL OR d.service_date<=?)");
+      values.push(serviceDate());
+    }
     const statuses =
       chefMode && user.role === "chef"
         ? CHEF_PROCESSING_ORDER_STATUSES
@@ -591,6 +629,7 @@ export async function transition(
   action: string,
   note = "",
 ) {
+  await ensurePreorderSchema();
   await ensureSePaySchema();
   if (action === "DELIVERED" || TERMINAL.includes(action))
     await ensureDeliveryReminderSchema();
@@ -669,8 +708,23 @@ export async function transition(
         throw new AppError("Không có quyền từ chối.", 403);
       if (target === "CANCELLED" && !isUser && !isAdmin)
         throw new AppError("Không có quyền hủy.", 403);
+      const scheduledCancellation =
+        Boolean(o.was_preorder) &&
+        o.status === "ACCEPTED" &&
+        Boolean(o.cancel_before) &&
+        parseUTC(o.cancel_before!).getTime() > Date.now();
+      if (
+        target === "CANCELLED" &&
+        o.was_preorder &&
+        o.status !== "PLACED" &&
+        (!o.cancel_before || parseUTC(o.cancel_before).getTime() <= Date.now())
+      )
+        throw new AppError(
+          "Đã quá hạn hủy đơn đặt trước. Vui lòng liên hệ bếp hoặc hỗ trợ.",
+        );
       if (
         !["PLACED", "PAID"].includes(o.status) &&
+        !scheduledCancellation &&
         !(isAdmin && o.status === "ACCEPTED")
       )
         throw new AppError("Đơn đang được xử lý. Vui lòng liên hệ hỗ trợ.");
@@ -704,6 +758,12 @@ export async function transition(
       if (ORDER_NEXT[o.status] !== target)
         throw new AppError("Trạng thái chuyển chưa hợp lệ.");
     }
+    if (
+      target === "PREPARING" &&
+      o.scheduled_opens_at &&
+      parseUTC(o.scheduled_opens_at).getTime() > Date.now()
+    )
+      throw new AppError("Chưa đến giờ chuẩn bị của đơn đặt trước.");
     if (TERMINAL.includes(o.status)) throw new AppError("Đơn đã kết thúc.");
     await exec(
       "UPDATE orders SET status=?,cancellation_reason=?,updated_at=? WHERE id=?",
