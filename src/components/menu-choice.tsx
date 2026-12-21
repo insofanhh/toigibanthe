@@ -104,7 +104,6 @@ export function MenuChoice({
       deliveryStartsAt: slot?.startsAt,
       deliveryEndsAt: slot?.endsAt,
     };
-    // The provider validates/updates the cart as one operation, avoiding repeated confirmations.
     add(value, quantity);
     onClose();
   }
@@ -130,16 +129,6 @@ export function MenuChoice({
           </button>
         </div>
         <div className="menu-choice-content">
-          <p className="schedule-date">
-            <CalendarDays size={16} />
-            Ngày giao:{" "}
-            <strong>
-              {displayServiceDate(shiftServiceDate(serverDate, 1))}
-            </strong>
-          </p>
-          <p className="muted small">
-            Chọn bữa và khung giờ giao ngày mai. Ngày giao không thể thay đổi.
-          </p>
           <div className="menu-choice-meals">
             {dates.map((date) => (
               <section className="menu-choice-date" key={date}>
@@ -257,7 +246,13 @@ export function MenuChoice({
     )
   );
 }
-export function ScheduleSummary({ dish }: { dish: Dish }) {
+export function ScheduleSummary({
+  dish,
+  hideSlot = false,
+}: {
+  dish: Dish;
+  hideSlot?: boolean;
+}) {
   const { serverNow } = useApp();
   if (!dish.serviceDate) return null;
   if (dish.options)
@@ -293,7 +288,8 @@ export function ScheduleSummary({ dish }: { dish: Dish }) {
             {displayServiceDate(serviceDate(parseUTC(dish.deliveryStartsAt)))}
           </span>
         )}
-      {dish.mode === "PREORDER" &&
+      {!hideSlot &&
+        dish.mode === "PREORDER" &&
         dish.deliveryStartsAt &&
         dish.deliveryEndsAt && (
           <span>

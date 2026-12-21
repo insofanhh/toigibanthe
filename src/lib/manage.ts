@@ -82,25 +82,40 @@ export async function chefOverview(user: Actor, date = serviceDate()) {
     "SELECT * FROM products WHERE chef_id=? ORDER BY created_at DESC",
     [c.id],
   );
+  // Use the same clock as catalogScope and validateOrderMenu, including scheduled openings.
+  const now = sqlDate();
   const sessions = await rows(
-    "SELECT k.*,(k.is_open OR EXISTS(SELECT 1 FROM preorder_meals sm WHERE sm.session_id=k.id AND sm.state='published' AND sm.opens_at<=UTC_TIMESTAMP(3) AND sm.cutoff_at>UTC_TIMESTAMP(3))) is_open FROM kitchen_sessions k WHERE k.chef_id=? AND k.service_date=?",
-    [c.id, date],
+    `SELECT k.id,k.service_date,k.is_open manual_open,
+      EXISTS(SELECT 1 FROM preorder_meals sm WHERE sm.session_id=k.id AND sm.state='published'
+        AND sm.opens_at<=? AND sm.cutoff_at>?) scheduled_open,
+      (SELECT MIN(sm.opens_at) FROM preorder_meals sm WHERE sm.session_id=k.id
+        AND sm.state='published' AND sm.opens_at>?) next_open
+      FROM kitchen_sessions k WHERE k.chef_id=? AND k.service_date=?`,
+    [now, now, now, c.id, date],
   );
+  const session = sessions[0];
   const menu = await rows(
     "SELECT m.*,p.name,p.price FROM daily_menu m JOIN kitchen_sessions k ON k.id=m.session_id JOIN products p ON p.id=m.product_id WHERE k.chef_id=? AND k.service_date=?",
     [c.id, date],
   );
   const stats = (
     await rows(
-      `SELECT COUNT(*) orders_count,COALESCE(SUM(CASE WHEN status="COMPLETED" THEN total ELSE 0 END),0) revenue,SUM(CASE WHEN status IN (${CHEF_PROCESSING_ORDER_STATUSES.map(() => "?").join(",")}) AND NOT EXISTS (SELECT 1 FROM order_delivery d WHERE d.order_id=orders.id AND d.service_date>DATE(DATE_ADD(UTC_TIMESTAMP(),INTERVAL 7 HOUR))) THEN 1 ELSE 0 END) active_orders FROM orders WHERE chef_id=?`,
-      [...CHEF_PROCESSING_ORDER_STATUSES, c.id],
+      `SELECT COUNT(*) orders_count,COALESCE(SUM(CASE WHEN status="COMPLETED" THEN total ELSE 0 END),0) revenue,SUM(CASE WHEN status IN (${CHEF_PROCESSING_ORDER_STATUSES.map(() => "?").join(",")}) AND NOT EXISTS (SELECT 1 FROM order_delivery d WHERE d.order_id=orders.id AND d.service_date>?) THEN 1 ELSE 0 END) active_orders FROM orders WHERE chef_id=?`,
+      [...CHEF_PROCESSING_ORDER_STATUSES, serviceDate(), c.id],
     )
   )[0];
   return {
     date,
     chef: c,
     products,
-    session: sessions[0] || null,
+    session: session
+      ? {
+          ...session,
+          is_open: Number(
+            Boolean(session.manual_open || session.scheduled_open),
+          ),
+        }
+      : null,
     menu,
     stats,
     meals: (
@@ -110,7 +125,7 @@ export async function chefOverview(user: Actor, date = serviceDate()) {
         day_offset: number;
         schedule_cutoff: string | null;
       }>(
-        "SELECT m.*,s.cutoff_at schedule_cutoff FROM meal_settings m LEFT JOIN kitchen_sessions k ON k.chef_id=? AND k.service_date=? LEFT JOIN preorder_meals s ON s.session_id=k.id AND s.meal_id=m.id ORDER BY m.sort_order",
+        "SELECT m.*,s.cutoff_at schedule_cutoff,s.state schedule_state,s.opens_at scheduled_open,s.preorder_enabled FROM meal_settings m LEFT JOIN kitchen_sessions k ON k.chef_id=? AND k.service_date=? LEFT JOIN preorder_meals s ON s.session_id=k.id AND s.meal_id=m.id ORDER BY m.sort_order",
         [c.id, date],
       )
     ).map((m) => ({

@@ -7,7 +7,11 @@ import {
   AdminPreorderSettings,
   AdminPreorderMonitor,
 } from "./preorder-settings";
-import { shiftServiceDate, displayServiceDate } from "@/lib/preorder-domain";
+import {
+  deliveryTime,
+  shiftServiceDate,
+  displayServiceDate,
+} from "@/lib/preorder-domain";
 import { AnimatedValue } from "./animated-value";
 import {
   useRegistrationAlerts,
@@ -80,6 +84,7 @@ import {
 } from "./app";
 import {
   money,
+  parseUTC,
   MEAL_NAMES,
   ORDER_LABELS,
   PAYMENT_REQUEST_KINDS,
@@ -362,17 +367,25 @@ function Stats({ items }: { items: [string, string, string, string?][] }) {
     </div>
   );
 }
+const chefQueues = [
+  ["all", "Tất cả"],
+  ["active", "Đang xử lý"],
+  ["preorder", "Đặt trước"],
+  ["payment", "Chờ thanh toán / nhận đơn"],
+  ["upcoming", "Sắp chuẩn bị"],
+  ["preparing", "Đang chuẩn bị"],
+  ["delivering", "Đang giao"],
+  ["delivered", "Chờ khách xác nhận"],
+  ["history", "Lịch sử"],
+] as const;
 export function ChefDashboard() {
-  const { user, chef, revision, toast, refresh, serverDate } = useApp(),
+  const { user, chef, revision, toast, refresh, serverDate, serverNow } =
+      useApp(),
     params = useSearchParams(),
     router = useRouter(),
     tab = params.get("tab") || "overview",
     orderFilter =
-      params.get("filter") === "active"
-        ? "active"
-        : params.get("filter") === "preorder"
-          ? "preorder"
-          : "all",
+      chefQueues.find(([key]) => key === params.get("filter"))?.[0] || "all",
     menuDay = params.get("day") === "tomorrow" ? "tomorrow" : "today",
     menuDate =
       tab === "menu" && menuDay === "tomorrow"
@@ -399,14 +412,20 @@ export function ChefDashboard() {
       data: orders,
       error: ordersError,
       loading: ordersLoading,
-    } = useLoad(user?.role === "chef" ? "chef/orders" : null, [revision]),
+    } = useLoad(
+      user?.role === "chef" &&
+        (tab === "overview" || (tab === "orders" && orderFilter === "all"))
+        ? "chef/orders"
+        : null,
+      [revision],
+    ),
     {
       data: activeOrders,
       error: activeError,
       loading: activeLoading,
     } = useLoad(
-      user?.role === "chef" && tab === "orders" && orderFilter === "active"
-        ? "chef/orders?filter=active"
+      user?.role === "chef" && tab === "orders" && orderFilter !== "all"
+        ? "chef/orders?filter=" + orderFilter
         : null,
       [revision],
     ),
@@ -421,6 +440,45 @@ export function ChefDashboard() {
       ? lastChefData.current?.value
       : null);
   const menuReady = data?.date === menuDate;
+  const queueNav = useRef<HTMLElement>(null);
+  const hasChefData = Boolean(data);
+  useEffect(() => {
+    const nav = queueNav.current;
+    const current = nav?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (nav && current && nav.scrollWidth > nav.clientWidth)
+      nav.scrollLeft +=
+        current.getBoundingClientRect().left -
+        nav.getBoundingClientRect().left -
+        (nav.clientWidth - current.offsetWidth) / 2;
+  }, [orderFilter, tab, hasChefData]);
+  const nextOpening = data?.session?.next_open;
+  useEffect(() => {
+    if (!menuReady || menuDay !== "today") return;
+    const update = () => {
+      reload();
+      if (tab === "menu") reloadSchedules();
+    };
+    const remaining = nextOpening
+      ? parseUTC(nextOpening).getTime() - serverNow()
+      : null;
+    const timer =
+      remaining !== null
+        ? setTimeout(update, Math.max(250, remaining + 100))
+        : undefined;
+    window.addEventListener("focus", update);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("focus", update);
+    };
+  }, [
+    nextOpening,
+    menuDay,
+    menuReady,
+    serverNow,
+    tab,
+    reload,
+    reloadSchedules,
+  ]);
 
   if (!user) return <NeedLogin />;
   if (user.role !== "chef")
@@ -439,16 +497,22 @@ export function ChefDashboard() {
       </div>
     );
   const c = data.chef;
-  const displayedOrders = (
-    (orderFilter === "active" ? activeOrders?.orders : orders?.orders) || []
-  ).filter(
-    (o: any) =>
-      orderFilter !== "preorder" ||
-      (o.was_preorder &&
-        !["COMPLETED", "CANCELLED", "REJECTED", "EXPIRED"].includes(o.status)),
-  );
-  const listLoading = orderFilter === "active" ? activeLoading : ordersLoading;
-  const listError = orderFilter === "active" ? activeError : ordersError;
+  const kitchenTitle =
+    data.session?.scheduled_open && !data.session?.manual_open
+      ? "Đang nhận theo lịch"
+      : data.session?.is_open
+        ? "Bếp hôm nay đang mở"
+        : nextOpening
+          ? "Mở theo lịch lúc " + deliveryTime(nextOpening)
+          : "Bếp hôm nay đang đóng";
+  const kitchenHint =
+    data.session?.scheduled_open || nextOpening
+      ? "Đóng bếp sẽ tạm dừng các bữa đã đăng hôm nay. Đơn đã nhận vẫn được giữ."
+      : "Món có thể đặt khi bữa còn giờ nhận và còn suất.";
+  const displayedOrders =
+    (orderFilter !== "all" ? activeOrders?.orders : orders?.orders) || [];
+  const listLoading = orderFilter !== "all" ? activeLoading : ordersLoading;
+  const listError = orderFilter !== "all" ? activeError : ordersError;
   function setTab(next: string) {
     const query = new URLSearchParams(params.toString());
     query.set("tab", next);
@@ -514,10 +578,8 @@ export function ChefDashboard() {
           />
           <div className="panel toggle-row">
             <div>
-              <strong>
-                Bếp hôm nay {data.session?.is_open ? "đang mở" : "đang đóng"}
-              </strong>
-              <small>Chef xác nhận mở bếp mỗi ngày</small>
+              <strong>{kitchenTitle}</strong>
+              <small>{kitchenHint}</small>
             </div>
             <Button secondary onClick={() => setTab("menu")}>
               Quản lý thực đơn
@@ -539,41 +601,30 @@ export function ChefDashboard() {
       )}
       {tab === "orders" && (
         <>
-          <div className="order-filters" aria-label="Lọc đơn hàng">
-            <Link
-              href="/chef?tab=orders"
-              className={orderFilter === "all" ? "active" : ""}
-              aria-current={orderFilter === "all" ? "page" : undefined}
-              scroll={false}
-            >
-              Tất cả
-            </Link>
-            <Link
-              href="/chef?tab=orders&filter=active"
-              className={orderFilter === "active" ? "active" : ""}
-              aria-current={orderFilter === "active" ? "page" : undefined}
-              scroll={false}
-            >
-              Đang xử lý
-            </Link>
-            <Link
-              href="/chef?tab=orders&filter=preorder"
-              className={orderFilter === "preorder" ? "active" : ""}
-              scroll={false}
-            >
-              Đặt trước
-            </Link>
-          </div>
-          <Notice>
-            Đơn đã thanh toán qua SePay sẽ chờ bếp nhận. Mở chi tiết đơn để
-            nhận, chuẩn bị và cập nhật giao hàng. Đơn đã giao chờ khách xác nhận
-            được xem ở mục Tất cả.
-          </Notice>
+          <nav
+            ref={queueNav}
+            className="order-filters chef-queues"
+            aria-label="Lọc đơn hàng"
+          >
+            {chefQueues.map(([key, label]) => (
+              <Link
+                key={key}
+                href={
+                  "/chef?tab=orders" + (key === "all" ? "" : "&filter=" + key)
+                }
+                className={orderFilter === key ? "active" : ""}
+                aria-current={orderFilter === key ? "page" : undefined}
+                scroll={false}
+              >
+                {label}
+              </Link>
+            ))}
+          </nav>
           <div style={{ marginTop: 18 }}>
             {listError ? (
               <Notice error>{listError}</Notice>
             ) : listLoading &&
-              !(orderFilter === "active" ? activeOrders : orders) ? (
+              !(orderFilter !== "all" ? activeOrders : orders) ? (
               <div className="loading">
                 <LoaderCircle className="spin" /> Đang tải đơn…
               </div>
@@ -586,7 +637,9 @@ export function ChefDashboard() {
                 title={
                   orderFilter === "active"
                     ? "Không có đơn đang xử lý"
-                    : "Bếp chưa có đơn"
+                    : orderFilter === "all"
+                      ? "Bếp chưa có đơn"
+                      : "Chưa có đơn trong mục này"
                 }
               />
             )}
@@ -664,10 +717,8 @@ export function ChefDashboard() {
           {menuDay === "today" && menuReady && (
             <div className="panel toggle-row">
               <div>
-                <strong>
-                  Bếp hôm nay {data.session?.is_open ? "đang mở" : "đang đóng"}
-                </strong>
-                <small>Món chỉ xuất hiện khi bếp mở và bữa còn giờ nhận</small>
+                <strong>{kitchenTitle}</strong>
+                <small>{kitchenHint}</small>
               </div>
               <Button
                 secondary={Boolean(data.session?.is_open)}
@@ -772,9 +823,26 @@ export function ChefDashboard() {
                           ·{" "}
                           {m.disabled
                             ? "Đã hết giờ nhận"
-                            : item.enabled
-                              ? "Đang nhận"
-                              : "Tạm ngưng"}
+                            : !item.stock
+                              ? "Hết suất"
+                              : !item.enabled || m.schedule_state === "paused"
+                                ? "Tạm ngưng"
+                                : m.schedule_state === "draft" ||
+                                    (!m.schedule_state &&
+                                      (menuDay === "tomorrow" ||
+                                        !data.session?.manual_open))
+                                  ? "Chưa mở bán"
+                                  : menuDay === "tomorrow"
+                                    ? m.preorder_enabled &&
+                                      schedules?.settings.enabled
+                                      ? "Nhận đặt trước"
+                                      : "Đã lên lịch"
+                                    : m.scheduled_open &&
+                                        parseUTC(m.scheduled_open).getTime() >
+                                          serverNow()
+                                      ? "Mở lúc " +
+                                        deliveryTime(m.scheduled_open)
+                                      : "Đang nhận"}
                         </p>
                       </div>
                       <button
@@ -1639,10 +1707,18 @@ export function AdminDashboard() {
                     </Field>
                     <div className="form-row">
                       <Field label="Bắt đầu">
-                        <AppDateInput name="start" type="datetime-local" required />
+                        <AppDateInput
+                          name="start"
+                          type="datetime-local"
+                          required
+                        />
                       </Field>
                       <Field label="Kết thúc">
-                        <AppDateInput name="end" type="datetime-local" required />
+                        <AppDateInput
+                          name="end"
+                          type="datetime-local"
+                          required
+                        />
                       </Field>
                     </div>
                     <Button type="submit">Tạo & bật sự kiện</Button>

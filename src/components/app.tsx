@@ -1,4 +1,6 @@
 "use client";
+import { cartGroups, maxPortions, type CartLine } from "@/lib/cart";
+import { earliestAction, orderTiming } from "@/lib/order-timing";
 import { AppSelect } from "./app-select";
 import { deliverySlotAvailable } from "@/lib/preorder-domain";
 import {
@@ -565,6 +567,7 @@ function CartDock({ path }: { path: string }) {
     path.startsWith("/chef/")
   )
     return null;
+  const groups = cartGroups(cart);
   const count = cart.reduce((a, x) => a + x.quantity, 0),
     total = cart.reduce((a, x) => a + x.quantity * x.dish.price, 0);
   return (
@@ -573,7 +576,10 @@ function CartDock({ path }: { path: string }) {
         <AnimatedValue>{count}</AnimatedValue>
       </span>
       <span>
-        Xem giỏ hàng <small>{cart[0].dish.chefName}</small>
+        Xem giỏ hàng{" "}
+        <small>
+          {groups.size > 1 ? groups.size + " nhóm giao" : cart[0].dish.chefName}
+        </small>
       </span>
       <strong>
         <AnimatedValue>{money(total)}</AnimatedValue>
@@ -584,6 +590,7 @@ function CartDock({ path }: { path: string }) {
 }
 export function App({ pathname: path }: { pathname: string }) {
   const { user, authReady, authError, storageReady, refreshAuth } = useApp();
+  const legacyOrder = useSearchParams().get("order");
   let content: ReactNode;
   if (path === "/") content = <Home />;
   else if (
@@ -610,7 +617,13 @@ export function App({ pathname: path }: { pathname: string }) {
   else if (path === "/login") content = <Login />;
   else if (path === "/reset-password") content = <PasswordResetPage />;
   else if (path === "/chef/apply") content = <ChefApplication />;
-  else if (path === "/chef") content = <ChefDashboard />;
+  else if (path === "/chef")
+    content =
+      legacyOrder && /^[a-zA-Z0-9_-]{1,36}$/.test(legacyOrder) ? (
+        <OrderDetail key={legacyOrder} id={legacyOrder} />
+      ) : (
+        <ChefDashboard />
+      );
   else if (path === "/admin") content = <AdminDashboard />;
   else if (path === "/help" || path === "/privacy")
     content = <Information privacy={path === "/privacy"} />;
@@ -1413,14 +1426,14 @@ function DishDetail({ id }: { id: string }) {
                 if (available) add(available);
               }}
             >
-              <Plus size={18} /> Thêm vào giỏ
+              <Plus size={18} /> Thêm vào giỏ · Hôm nay
             </Button>
             {hasPreorder && (
               <Button
                 secondary={Boolean(current)}
                 onClick={() => setChoosing(true)}
               >
-                <Clock size={18} /> Đặt trước
+                <Clock size={18} /> Đặt trước · Ngày mai
               </Button>
             )}
           </div>
@@ -1429,9 +1442,7 @@ function DishDetail({ id }: { id: string }) {
             open={choosing}
             onClose={() => setChoosing(false)}
           />
-          <p className="muted small">
-            Giá chưa gồm phí giao. Phí sẽ hiển thị khi đặt đơn(nếu có).
-          </p>
+          <p className="muted small">Phí giao sẽ hiển thị khi xác nhận đơn.</p>
         </div>
       </div>
     </>
@@ -1596,20 +1607,22 @@ function Orders() {
     <>
       <PageTitle title="Đơn hàng" />
       {error && <Notice error>{error}</Notice>}
-      <Section title="Vừa đặt">
-        {!data ? (
-          error ? null : (
-            <PageLoading label="Đang tải đơn hàng…" />
-          )
-        ) : current.length ? (
-          current.map((o: any) => <OrderCard key={o.id} order={o} />)
-        ) : (
-          <Empty
-            title="Bạn chưa có đơn đang xử lý"
-            body="Các đơn vừa đặt sẽ xuất hiện tại đây."
-          />
-        )}
-      </Section>
+      {(!upcoming.length || current.length > 0 || !data) && (
+        <Section title="Vừa đặt">
+          {!data ? (
+            error ? null : (
+              <PageLoading label="Đang tải đơn hàng…" />
+            )
+          ) : current.length ? (
+            current.map((o: any) => <OrderCard key={o.id} order={o} />)
+          ) : (
+            <Empty
+              title="Bạn chưa có đơn đang xử lý"
+              body="Các đơn vừa đặt sẽ xuất hiện tại đây."
+            />
+          )}
+        </Section>
+      )}
       {upcoming.length > 0 && (
         <Section
           title={
@@ -1655,7 +1668,7 @@ export function OrderCard({
   chef?: boolean;
   reorder?: boolean;
 }) {
-  const { user, toast, refresh } = useApp();
+  const { user, toast, refresh, serverDate } = useApp();
   const [receiving, setReceiving] = useState(false);
   const canConfirmReceipt =
     !chef && user?.id === o.user_id && o.status === "DELIVERED";
@@ -1665,7 +1678,7 @@ export function OrderCard({
     try {
       await post("orders/" + o.id + "/action", { action: "COMPLETED" });
       refresh();
-      toast("Đã xác nhận nhận món.");
+      toast("Đã nhận món. Cảm ơn bạn!");
     } catch (e) {
       toast((e as Error).message);
     } finally {
@@ -1691,7 +1704,7 @@ export function OrderCard({
           )}
         </div>
         <div className="order-card-info">
-          <strong>{o.chef_name}</strong>
+          <strong>{chef ? o.recipient || o.chef_name : o.chef_name}</strong>
           {o.dish_names?.length > 0 && (
             <p className="order-dish-names">{o.dish_names.join(" · ")}</p>
           )}
@@ -1718,8 +1731,13 @@ export function OrderCard({
       {o.service_date && (
         <div className="order-delivery-label">
           <span className="status preorder-tag">
-            {o.was_preorder ? "Đặt trước · " : "Giao · "}
-            {displayServiceDate(o.service_date)}
+            {o.service_date === serverDate &&
+            !["COMPLETED", "CANCELLED", "REJECTED", "EXPIRED"].includes(
+              o.status,
+            )
+              ? "Giao hôm nay"
+              : (o.was_preorder ? "Đặt trước · " : "Giao · ") +
+                displayServiceDate(o.service_date)}
           </span>
           <span>
             {deliveryTime(o.delivery_starts_at)}–
@@ -2289,7 +2307,8 @@ function Login() {
   );
 }
 function Cart() {
-  const { cart, setQuantity, clearCart } = useApp();
+  const { cart, clearCart } = useApp();
+  const groups = cartGroups(cart);
   if (!cart.length)
     return (
       <Empty
@@ -2303,70 +2322,139 @@ function Cart() {
     );
   return (
     <>
-      <PageTitle title="Giỏ hàng" subtitle={cart[0].dish.chefName} back>
-        <button className="text-button" onClick={clearCart}>
-          Xóa giỏ
-        </button>
-      </PageTitle>
-      <ScheduleSummary dish={cart[0].dish} />
-      <div className="checkout-grid">
-        <div className="panel">
-          {cart.map(({ dish: d, quantity: q }) => (
-            <div className="cart-item" key={d.menuId}>
-              <img src={d.image} alt={d.name} />
+      <PageTitle title="Giỏ hàng" back />
+      {groups.size > 1 && (
+        <Notice>
+          Mỗi nhóm giao được đặt và thanh toán riêng. Các nhóm còn lại vẫn ở
+          trong giỏ.
+        </Notice>
+      )}
+      {Array.from(groups, ([id, lines]) => (
+        <section className="cart-group" key={id}>
+          <div className="spread">
+            <h2>{lines[0].dish.chefName}</h2>
+            <button className="text-button" onClick={() => clearCart(id)}>
+              {groups.size > 1 ? "Xóa nhóm" : "Xóa giỏ"}
+            </button>
+          </div>
+          <ScheduleSummary dish={lines[0].dish} />
+          <div className="checkout-grid">
+            <div className="panel">
+              {lines.map((line) => (
+                <div className="cart-item" key={line.dish.menuId}>
+                  <img src={line.dish.image} alt={line.dish.name} />
+                  <div>
+                    <h3>{line.dish.name}</h3>
+                    <p>{MEAL_NAMES[line.dish.meal]}</p>
+                    <strong>
+                      <AnimatedValue>{money(line.dish.price)}</AnimatedValue>
+                    </strong>
+                  </div>
+                  <PortionPicker line={line} />
+                </div>
+              ))}
+            </div>
+            <div className="panel summary">
+              <h2>Tạm tính</h2>
               <div>
-                <h3>{d.name}</h3>
-                <p>{MEAL_NAMES[d.meal]}</p>
+                <span>Tiền món</span>
                 <strong>
-                  <AnimatedValue>{money(d.price)}</AnimatedValue>
+                  <AnimatedValue>
+                    {money(
+                      lines.reduce((a, x) => a + x.quantity * x.dish.price, 0),
+                    )}
+                  </AnimatedValue>
                 </strong>
               </div>
-              <div className="quantity">
-                <button
-                  onClick={() => setQuantity(d.menuId, q - 1)}
-                  aria-label="Giảm số lượng"
-                >
-                  <Minus size={14} />
-                </button>
-                <span>
-                  <AnimatedValue>{q}</AnimatedValue>
-                </span>
-                <button
-                  onClick={() => setQuantity(d.menuId, q + 1)}
-                  aria-label="Tăng số lượng"
-                >
-                  <Plus size={14} />
-                </button>
-              </div>
+              <p>
+                Phí giao và voucher được xác định khi đặt đơn. Giá và số suất sẽ
+                được bếp kiểm tra lại.
+              </p>
+              <Link
+                href={"/checkout?group=" + encodeURIComponent(id)}
+                className="button"
+              >
+                Tiếp tục đặt món <ArrowRight size={17} />
+              </Link>
             </div>
-          ))}
-        </div>
-        <div className="panel summary">
-          <h2>Tạm tính</h2>
-          <div>
-            <span>Tiền món</span>
-            <strong>
-              <AnimatedValue>
-                {money(cart.reduce((a, x) => a + x.quantity * x.dish.price, 0))}
-              </AnimatedValue>
-            </strong>
           </div>
-          <p>
-            Phí giao và voucher được xác định khi đặt đơn. Giá và số suất sẽ
-            được bếp kiểm tra lại.
-          </p>
-          <Link href="/checkout" className="button">
-            Tiếp tục đặt món <ArrowRight size={17} />
-          </Link>
-        </div>
-      </div>
+        </section>
+      ))}
     </>
   );
 }
+function PortionPicker({
+  line,
+  disabled = false,
+}: {
+  line: CartLine;
+  disabled?: boolean;
+}) {
+  const { setQuantity } = useApp();
+  const { dish, quantity, groupId } = line;
+  const limit = maxPortions(dish.stock);
+  return (
+    <div className="portion-picker">
+      <div className="quantity">
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={() => setQuantity(groupId, dish.menuId, quantity - 1)}
+          aria-label="Giảm số lượng"
+        >
+          <Minus size={14} />
+        </button>
+        <span>
+          <AnimatedValue>{quantity}</AnimatedValue>
+        </span>
+        <button
+          type="button"
+          disabled={disabled || quantity >= limit}
+          onClick={() => setQuantity(groupId, dish.menuId, quantity + 1)}
+          aria-label="Tăng số lượng"
+        >
+          <Plus size={14} />
+        </button>
+      </div>
+      {quantity >= limit && (
+        <small>
+          {limit === 30 ? "Tối đa 30 phần" : "Chỉ còn " + limit + " suất"}
+        </small>
+      )}
+    </div>
+  );
+}
 function Checkout() {
+  const { cart } = useApp();
+  const groups = cartGroups(cart);
+  const id =
+    useSearchParams().get("group") ??
+    (groups.size === 1 ? cart[0].groupId : null);
+  const lines = id ? groups.get(id) : undefined;
+  if (!id || !lines)
+    return (
+      <Empty
+        title={
+          groups.size ? "Chọn nhóm giao để tiếp tục" : "Giỏ hàng chưa có món"
+        }
+      >
+        <Link className="button" href={groups.size ? "/cart" : "/"}>
+          {groups.size ? "Xem giỏ hàng" : "Xem món"}
+        </Link>
+      </Empty>
+    );
+  return <CheckoutGroup key={id} groupId={id} cart={lines} />;
+}
+function CheckoutGroup({
+  groupId,
+  cart,
+}: {
+  groupId: string;
+  cart: CartLine[];
+}) {
   const {
+      cart: allLines,
       user,
-      cart,
       location,
       setLocationOpen,
       clearCart,
@@ -2392,6 +2480,48 @@ function Checkout() {
     [quoteError, setQuoteError] = useState(""),
     [quoteRevision, setQuoteRevision] = useState(0);
   const firstDish = cart[0]?.dish;
+  const {
+    data: book,
+    loading: loadingBook,
+    error: bookError,
+    reload: reloadBook,
+  } = useLoad<{
+    addresses: {
+      id: string;
+      address: string;
+      lat: number;
+      lng: number;
+      recipient: string;
+      phone: string;
+    }[];
+  }>(user && location ? "addresses" : null, [revision]);
+  const contact = book?.addresses?.find(
+    (a) =>
+      location &&
+      (!location.addressId || a.id === location.addressId) &&
+      a.address === location.address &&
+      Number(a.lat) === location.lat &&
+      Number(a.lng) === location.lng,
+  );
+  const addressKey = JSON.stringify([
+    user?.id,
+    location?.addressId,
+    location?.address,
+    location?.lat,
+    location?.lng,
+  ]);
+  const [edits, setEdits] = useState<{
+    key: string;
+    recipient?: string;
+    phone?: string;
+  }>({ key: "" });
+  const manual = edits.key === addressKey ? edits : { key: addressKey };
+  const recipient = manual.recipient ?? contact?.recipient ?? user?.name ?? "";
+  const phone = manual.phone ?? contact?.phone ?? user?.phone ?? "";
+  const awaitingContact = Boolean(
+    location?.addressId && !book && (loadingBook || bookError),
+  );
+
   const { data: deliveryOptions } = useLoad<Feed>(
     firstDish?.scheduleId
       ? feedPath(location, "&product=" + firstDish.id)
@@ -2404,6 +2534,14 @@ function Checkout() {
   const availableSlots = deliveryOptions
     ? liveOption?.slots || []
     : firstDish?.slots || [];
+  const otherSlots = new Set(
+    allLines
+      .filter(
+        (line) =>
+          line.groupId !== groupId && line.dish.chefId === firstDish?.chefId,
+      )
+      .map((line) => line.dish.deliverySlotId),
+  );
   const liveSlot = availableSlots.find(
     (s) => s.id === firstDish?.deliverySlotId,
   );
@@ -2478,6 +2616,7 @@ function Checkout() {
   if (!cart.length) return <Empty title="Giỏ hàng chưa có món" />;
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (busy || awaitingContact || invalidDelivery || rolledOver) return;
     if (!location || !quote || quoteBusy) {
       setLocationOpen(true);
       return;
@@ -2502,7 +2641,7 @@ function Checkout() {
         idempotencyKey: key,
         analytics: analyticsContext(),
       });
-      clearCart();
+      clearCart(groupId);
       router.push("/orders/" + result.id, {
         transitionTypes: ["page-forward"],
       });
@@ -2531,7 +2670,7 @@ function Checkout() {
                 <button
                   type="button"
                   className="text-button"
-                  onClick={confirmCartToday}
+                  onClick={() => confirmCartToday(groupId)}
                 >
                   Xác nhận lịch giao hôm nay
                 </button>
@@ -2543,7 +2682,7 @@ function Checkout() {
           )}
           {firstDish?.serviceDate && (
             <>
-              <ScheduleSummary dish={firstDish} />
+              <ScheduleSummary dish={firstDish} hideSlot={!rolledOver} />
               {firstDish.cancelBefore && firstDish.mode === "PREORDER" && (
                 <p className="muted small">
                   Hủy trước {deliveryTime(firstDish.cancelBefore)} ngày{" "}
@@ -2556,7 +2695,7 @@ function Checkout() {
             </>
           )}
           {firstDish?.mode === "PREORDER" && !rolledOver && (
-            <Field label="Khung giờ giao">
+            <Field label={"Khung giờ giao · " + MEAL_NAMES[firstDish.meal]}>
               <AppSelect
                 required
                 value={firstDish.deliverySlotId || ""}
@@ -2564,7 +2703,7 @@ function Checkout() {
                   const slot = availableSlots.find(
                     (s) => s.id === e.target.value,
                   );
-                  if (slot) setDeliverySlot(slot);
+                  if (slot) setDeliverySlot(groupId, slot);
                 }}
               >
                 <option value="" disabled>
@@ -2574,11 +2713,15 @@ function Checkout() {
                   <option
                     key={slot.id}
                     value={slot.id}
-                    disabled={!deliverySlotAvailable(slot, serverNow())}
+                    disabled={
+                      otherSlots.has(slot.id) ||
+                      !deliverySlotAvailable(slot, serverNow())
+                    }
                   >
                     {deliveryTime(slot.startsAt)}–{deliveryTime(slot.endsAt)}
                     {!slot.automatic && !slot.remaining ? " · Đã đủ đơn" : ""}
                     {!slot.enabled ? " · Ngừng nhận" : ""}
+                    {otherSlots.has(slot.id) ? " · Đã có nhóm giao" : ""}
                   </option>
                 ))}
               </AppSelect>
@@ -2595,17 +2738,37 @@ function Checkout() {
           </button>
           <div className="form-row">
             <Field label="Người nhận">
-              <input name="recipient" defaultValue={user.name} required />
+              <input
+                name="recipient"
+                value={recipient}
+                onChange={(e) =>
+                  setEdits({ ...manual, recipient: e.target.value })
+                }
+                required
+              />
             </Field>
             <Field label="Số điện thoại">
               <input
                 name="phone"
-                defaultValue={user.phone}
+                value={phone}
+                onChange={(e) => setEdits({ ...manual, phone: e.target.value })}
                 inputMode="tel"
                 required
               />
             </Field>
           </div>
+          {bookError && location?.addressId && (
+            <Notice error>
+              Chưa tải được người nhận.{" "}
+              <button
+                type="button"
+                className="text-button"
+                onClick={reloadBook}
+              >
+                Thử lại
+              </button>
+            </Notice>
+          )}
           <Field label="Ghi chú cho bếp">
             <textarea
               name="note"
@@ -2629,10 +2792,9 @@ function Checkout() {
         <div className="panel summary">
           <h2>Đơn của bạn</h2>
           {cart.map((x) => (
-            <div key={x.dish.menuId}>
-              <span>
-                <AnimatedValue>{x.quantity}</AnimatedValue> × {x.dish.name}
-              </span>
+            <div key={x.dish.menuId} className="checkout-line">
+              <span>{x.dish.name}</span>
+              <PortionPicker line={x} disabled={busy} />
               <strong>
                 <AnimatedValue>
                   {money(
@@ -2698,6 +2860,7 @@ function Checkout() {
             type="submit"
             disabled={
               busy ||
+              awaitingContact ||
               !location ||
               !quote ||
               quoteBusy ||
@@ -2728,7 +2891,7 @@ function Checkout() {
   );
 }
 function OrderDetail({ id }: { id: string }) {
-  const { user, revision, toast, refresh } = useApp(),
+  const { user, revision, toast, refresh, serverNow } = useApp(),
     { data, error, reload } = useLoad(user ? "orders/" + id : null, [revision]),
     [busy, setBusy] = useState(false),
     [qr, setQr] = useState(""),
@@ -2736,15 +2899,20 @@ function OrderDetail({ id }: { id: string }) {
     [now, setNow] = useState(Date.now()),
     [map, setMap] = useState(false);
   useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 1000);
+    const t = setInterval(() => setNow(serverNow()), 1000);
     return () => clearInterval(t);
-  }, []);
+  }, [serverNow]);
   const o = data?.order;
   useEffect(() => {
     let active = true;
     setQr("");
     setQrError("");
-    if (o?.status === "PLACED")
+    if (
+      o?.status === "PLACED" &&
+      o.user_id === user?.id &&
+      o.chef_user_id !== user?.id &&
+      user?.role !== "admin"
+    )
       request("orders/" + id + "/qr")
         .then((r) => {
           if (active) setQr(r.qr);
@@ -2755,7 +2923,15 @@ function OrderDetail({ id }: { id: string }) {
     return () => {
       active = false;
     };
-  }, [id, o?.status, o?.received_amount]);
+  }, [
+    id,
+    o?.status,
+    o?.received_amount,
+    o?.user_id,
+    o?.chef_user_id,
+    user?.id,
+    user?.role,
+  ]);
   useEffect(() => {
     if (o?.status !== "PLACED") return;
     const tick = () => {
@@ -2783,6 +2959,11 @@ function OrderDetail({ id }: { id: string }) {
         (new Date(o.expires_at.replace(" ", "T") + "Z").getTime() - now) / 1000,
       ),
     );
+  const timing = orderTiming(o);
+  const actionAt = earliestAction(o, ORDER_NEXT[o.status]);
+  const closed = ["CANCELLED", "REJECTED", "EXPIRED"].includes(o.status);
+  const unpaidClosed =
+    closed && ["PENDING", "EXPIRED"].includes(o.payment_status);
   async function act(action: string, note = "") {
     setBusy(true);
     try {
@@ -2814,15 +2995,23 @@ function OrderDetail({ id }: { id: string }) {
             Khung giao dự kiến: {deliveryTime(o.delivery_starts_at)}–
             {deliveryTime(o.delivery_ends_at)}
           </span>
-          {o.was_preorder && (
-            <span>
-              Hạn hủy: {deliveryTime(o.cancel_before)} ngày{" "}
-              {displayServiceDate(serviceDate(parseUTC(o.cancel_before)))}
-            </span>
-          )}
+          {o.was_preorder &&
+            ["PLACED", "PAID", "ACCEPTED"].includes(o.status) &&
+            o.cancel_before &&
+            parseUTC(o.cancel_before).getTime() > now && (
+              <span>
+                Hạn hủy: {deliveryTime(o.cancel_before)} ngày{" "}
+                {displayServiceDate(serviceDate(parseUTC(o.cancel_before)))}
+              </span>
+            )}
         </div>
       )}
-      <OrderProgress key={id} status={o.status} events={data.events || []} />
+      <OrderProgress
+        key={id}
+        status={o.status}
+        events={data.events || []}
+        confirmedAt={o.payment_confirmed_at}
+      />
       <div className="checkout-grid">
         <div>
           <div className="panel form">
@@ -2831,26 +3020,30 @@ function OrderDetail({ id }: { id: string }) {
               <span
                 className="status"
                 data-status={
-                  o.payment_reported && o.payment_status === "PENDING"
-                    ? "PAYMENT_REPORTED"
-                    : o.payment_status
+                  unpaidClosed
+                    ? o.status
+                    : o.payment_reported && o.payment_status === "PENDING"
+                      ? "PAYMENT_REPORTED"
+                      : o.payment_status
                 }
               >
-                {o.payment_status === "REFUNDED_MANUAL"
-                  ? "Đã hoàn tiền"
-                  : o.payment_status === "REFUND_PENDING"
-                    ? "Chờ hoàn tiền"
-                    : o.payment_status === "PAID_AUTO"
-                      ? "Đã thanh toán"
-                      : o.payment_status === "PAID_MANUAL"
-                        ? "Bếp đã xác nhận tiền"
-                        : o.payment_status === "PARTIAL"
-                          ? "Đã nhận một phần tiền"
-                          : o.payment_status === "PAYMENT_REVIEW"
-                            ? "Cần đối soát"
-                            : o.payment_reported
-                              ? "Khách đã báo chuyển"
-                              : "Chờ thanh toán"}
+                {unpaidClosed
+                  ? "Không cần thanh toán"
+                  : o.payment_status === "REFUNDED_MANUAL"
+                    ? "Đã hoàn tiền"
+                    : o.payment_status === "REFUND_PENDING"
+                      ? "Chờ hoàn tiền"
+                      : o.payment_status === "PAID_AUTO"
+                        ? "Đã thanh toán"
+                        : o.payment_status === "PAID_MANUAL"
+                          ? "Bếp đã xác nhận tiền"
+                          : o.payment_status === "PARTIAL"
+                            ? "Đã nhận một phần tiền"
+                            : o.payment_status === "PAYMENT_REVIEW"
+                              ? "Cần đối soát"
+                              : o.payment_reported
+                                ? "Khách đã báo chuyển"
+                                : "Chờ thanh toán"}
               </span>
             </div>
             {o.status === "PLACED" && (
@@ -2869,10 +3062,18 @@ function OrderDetail({ id }: { id: string }) {
                       </Notice>
                     ) : (
                       <>
-                        <Notice>
-                          Kiểm tra tiền thực nhận trong tài khoản ngân hàng
-                          trước khi xác nhận đơn.
-                        </Notice>
+                        <div className="payment-check">
+                          <span>
+                            Tiền cần nhận <strong>{money(o.total)}</strong>
+                          </span>
+                          <span>
+                            Nội dung <strong>{o.transfer_content}</strong>
+                          </span>
+                          <small>
+                            Kiểm tra tiền thực nhận trong ngân hàng trước khi
+                            xác nhận.
+                          </small>
+                        </div>
                         <Button
                           disabled={busy || !remaining}
                           onClick={() => void act("ACCEPTED")}
@@ -3055,14 +3256,44 @@ function OrderDetail({ id }: { id: string }) {
                   Hủy & yêu cầu hoàn tiền
                 </Button>
               )}
+            {timing &&
+              now < timing.starts &&
+              ["ACCEPTED", "PREPARING", "DELIVERING"].includes(o.status) &&
+              (o.early_allowed ? (
+                <Notice>Khách đã đồng ý nhận món sớm.</Notice>
+              ) : (
+                !chef &&
+                now >= timing.opens && (
+                  <Button
+                    secondary
+                    disabled={busy}
+                    onClick={() => {
+                      if (
+                        window.confirm(
+                          "Bạn đồng ý để bếp giao ngay trước khung giờ đã hẹn?",
+                        )
+                      )
+                        void act("allow-early");
+                    }}
+                  >
+                    Đồng ý nhận sớm
+                  </Button>
+                )
+              ))}
+            {chef && actionAt > now && (
+              <Notice>
+                {o.status === "ACCEPTED"
+                  ? "Có thể chuẩn bị"
+                  : o.status === "PREPARING"
+                    ? "Có thể bắt đầu giao"
+                    : "Có thể báo đã giao"}{" "}
+                từ {deliveryTime(new Date(actionAt).toISOString())} ngày{" "}
+                {displayServiceDate(serviceDate(new Date(actionAt)))}.
+              </Notice>
+            )}
             {chef && ORDER_NEXT[o.status] && (
               <Button
-                disabled={
-                  busy ||
-                  (o.status === "ACCEPTED" &&
-                    Boolean(o.scheduled_opens_at) &&
-                    parseUTC(o.scheduled_opens_at).getTime() > now)
-                }
+                disabled={busy || actionAt > now}
                 onClick={() => void act(ORDER_NEXT[o.status])}
               >
                 {o.status === "PAID"
@@ -3184,7 +3415,9 @@ function OrderDetail({ id }: { id: string }) {
               <AnimatedValue>{money(o.total)}</AnimatedValue>
             </strong>
           </div>
-          <p>Chuyển trực tiếp tới tài khoản của {o.chef_name}.</p>
+          {!chef && o.status === "PLACED" && (
+            <p>Chuyển trực tiếp tới tài khoản của {o.chef_name}.</p>
+          )}
           {o.status === "COMPLETED" && !chef && !data.review && (
             <form
               className="form"

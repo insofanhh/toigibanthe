@@ -734,7 +734,7 @@ try {
         ...normalInput,
         items: [{ menuId: todayMenu.id, quantity: 99 }],
       }),
-    /hết suất|ngừng nhận/,
+    /chỉ còn 7 suất/,
   );
   await setKitchen(chef, false);
   await assert.rejects(

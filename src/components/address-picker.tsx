@@ -170,7 +170,7 @@ export function AddressPicker({ onClose }: { onClose?: () => void }) {
   function chooseSaved(value: SavedAddress) {
     operation.current++;
     setBusy(null);
-    setLocation(asLocation(value));
+    setLocation({ ...asLocation(value), addressId: value.id });
     choosePoint(value);
     toast("Đã chọn địa chỉ giao.");
     onClose?.();
@@ -272,7 +272,7 @@ export function AddressPicker({ onClose }: { onClose?: () => void }) {
     setBusy("save");
     setError("");
     try {
-      await post(
+      const saved = await post(
         editor === "new" ? "addresses" : `addresses/${editor.id}`,
         {
           ...point,
@@ -286,7 +286,7 @@ export function AddressPicker({ onClose }: { onClose?: () => void }) {
       if (id !== operation.current) return;
       setEditor(null);
       choosePoint(point);
-      setLocation(point);
+      setLocation({ ...asLocation(point), addressId: saved.id });
       refresh();
       toast("Đã lưu địa chỉ.");
     } catch (e) {
@@ -304,6 +304,7 @@ export function AddressPicker({ onClose }: { onClose?: () => void }) {
       await request(`addresses/${editor.id}`, { method: "DELETE" });
       if (id !== operation.current) return;
       setEditor(null);
+      if (location?.addressId === editor.id) setLocation(asLocation(location));
       refresh();
       toast("Đã xóa địa chỉ đã lưu.");
     } catch (e) {
@@ -333,6 +334,7 @@ export function AddressPicker({ onClose }: { onClose?: () => void }) {
         ? BriefcaseBusiness
         : Bookmark;
     const current =
+      (!location?.addressId || location.addressId === a.id) &&
       location?.address === a.address &&
       Number(location.lat) === Number(a.lat) &&
       Number(location.lng) === Number(a.lng);

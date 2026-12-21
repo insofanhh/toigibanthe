@@ -153,7 +153,12 @@ export type ChefCard = {
   completedOrders: number;
   distance: number;
 };
-export type Location = { address: string; lat: number; lng: number };
+export type Location = {
+  addressId?: string;
+  address: string;
+  lat: number;
+  lng: number;
+};
 export type MapChef = ChefCard & { lat: number; lng: number; radiusKm: number };
 export type ChefMapFeed = { chefs: MapChef[]; serverNow: string };
 export type Feed = {

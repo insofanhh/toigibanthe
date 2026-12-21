@@ -436,7 +436,9 @@ const user = {
       0,
     );
     await page.goto(base + "/dishes/" + dish.id);
-    await page.getByRole("button", { name: "Đặt trước", exact: true }).click();
+    await page
+      .getByRole("button", { name: "Đặt trước · Ngày mai", exact: true })
+      .click();
     const dialog = page.getByRole("dialog");
     await dialog.waitFor();
     assert.equal(
@@ -461,14 +463,31 @@ const user = {
       path: ".local/preorders-check/slots-mobile.png",
       fullPage: true,
     });
-    page.once("dialog", (prompt) => prompt.accept());
+
     await dialog.getByRole("button", { name: /Đặt trước ·/ }).click();
     const cart = await page.evaluate(() =>
       JSON.parse(localStorage.getItem("tgbd-cart")),
     );
-    assert.equal(cart[0].dish.menuId, "menu-lunch");
-    assert.equal(cart[0].dish.deliverySlotId, "slot-lunch");
-    await page.goto(base + "/checkout");
+    assert.equal(cart.length, 2);
+    assert.equal(cart[0].dish.mode, "REGULAR");
+    assert.notEqual(cart[0].groupId, cart[1].groupId);
+    assert.equal(cart[1].dish.menuId, "menu-lunch");
+    assert.equal(cart[1].dish.deliverySlotId, "slot-lunch");
+    const preorderUrl = base + "/checkout?group=" + cart[1].groupId;
+    await page.goto(base + "/cart");
+    assert.equal(
+      await page
+        .locator(".cart-group")
+        .first()
+        .waitFor()
+        .then(() => page.locator(".cart-group").count()),
+      2,
+    );
+    await page
+      .locator(".cart-group")
+      .nth(1)
+      .getByRole("link", { name: /Tiếp tục đặt món/ })
+      .click();
     await page
       .getByRole("button", { name: "Đặt trước & thanh toán" })
       .waitFor();
@@ -689,7 +708,7 @@ const user = {
     );
     mockNow = at("09:05");
     role = "user";
-    await page.goto(base + "/checkout");
+    await page.goto(preorderUrl);
     await page
       .getByRole("button", { name: "Xác nhận lịch giao hôm nay" })
       .waitFor();

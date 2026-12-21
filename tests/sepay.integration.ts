@@ -15,7 +15,7 @@ import {
 
 const dbURL = new URL(process.env.DATABASE_URL!);
 assert.equal(dbURL.hostname, "127.0.0.1");
-assert.equal(dbURL.port, "3307");
+assert.equal(dbURL.port, process.env.TEST_MYSQL_PORT || "3307");
 const base = process.env.TEST_BASE_URL || "http://127.0.0.1:3000";
 const ids = {
   chef: randomUUID(),
@@ -342,7 +342,7 @@ try {
   );
   assert.ok(
     (await api("notifications")).data.notifications.some(
-      (n: any) => n.href === `/chef?order=${adminOrder.id}`,
+      (n: any) => n.href === `/orders/${adminOrder.id}`,
     ),
   );
   for (const table of ["order_items", "order_events", "sepay_order_settings"])
@@ -734,13 +734,25 @@ try {
     "Refunding excess payment must not refund the entire paid order",
   );
   const cancelledRequest = await order({
-    status: "CANCELLED",
-    payment: "REFUND_PENDING",
+    status: "PAID",
+    payment: "PAID_AUTO",
   });
+  const cancelledResult = await api(
+    "orders/" + cancelledRequest.id + "/action",
+    { action: "CANCELLED", note: "Khách hủy đơn đã thanh toán." },
+    1,
+  );
+  assert.equal(cancelledResult.status, 200);
+  assert.equal(cancelledResult.data.refundRequested, true);
   assert.equal(
-    (await api(`orders/${cancelledRequest.id}/exception`, refundRequest, 1))
-      .status,
-    200,
+    (
+      await api(
+        "orders/" + cancelledRequest.id + "/exception",
+        refundRequest,
+        1,
+      )
+    ).status,
+    409,
   );
   const cancelledId = (await api(`orders/${cancelledRequest.id}`)).data
     .paymentRequests[0].id;
@@ -1334,7 +1346,10 @@ try {
   let candidate = await readReorder();
   assert.equal(candidate.eligible, true);
   assert.equal(candidate.menuId, ids.menu);
-  assert.equal(candidate.href, `/dishes/${ids.product}?menu=${ids.menu}`);
+  assert.equal(
+    candidate.href,
+    `/dishes/${ids.product}?menu=${ids.menu}&day=today`,
+  );
   const expectBlocked = async (reason: string) => {
     const option = await readReorder();
     assert.equal(option.eligible, false);
@@ -1419,7 +1434,7 @@ try {
   assert.equal(candidate.price, 47000);
   assert.equal(
     candidate.href,
-    `/dishes/${ids.product}?menu=${ids.reorderMenu}`,
+    `/dishes/${ids.product}?menu=${ids.reorderMenu}&day=today`,
   );
   assert.equal(
     (

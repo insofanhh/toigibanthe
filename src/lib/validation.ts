@@ -33,7 +33,11 @@ export const checkoutSchema = point.extend({
     .array(
       z.object({
         menuId: z.string().min(1).max(36),
-        quantity: z.number().int().min(1).max(30),
+        quantity: z
+          .number()
+          .int()
+          .min(1)
+          .max(30, "Mỗi món được đặt tối đa 30 phần."),
       }),
     )
     .min(1)

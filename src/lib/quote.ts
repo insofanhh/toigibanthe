@@ -45,10 +45,15 @@ export async function quoteOrder(
       !m.enabled ||
       m.status !== "approved" ||
       !m.owner_active ||
-      parseUTC(m.cutoff_at).getTime() <= Date.now() ||
-      m.stock < item.quantity
+      parseUTC(m.cutoff_at).getTime() <= Date.now()
     )
       throw new AppError("Món trong giỏ đã hết suất hoặc ngừng nhận.");
+    if (m.stock < item.quantity)
+      throw new AppError(
+        m.stock
+          ? m.name + " chỉ còn " + m.stock + " suất. Hãy giảm số lượng."
+          : m.name + " đã hết suất. Hãy bỏ món này khỏi đơn.",
+      );
     if (
       chefId &&
       (m.chef_id !== chefId ||

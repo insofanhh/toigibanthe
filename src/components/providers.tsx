@@ -43,7 +43,13 @@ export async function request<T = any>(
 }
 export const post = (path: string, body: unknown, method = "POST") =>
   request(path, { method, body: JSON.stringify(body) });
-export type CartLine = { dish: Dish; quantity: number };
+import {
+  addLine,
+  maxPortions,
+  restoreCart,
+  sameDelivery,
+  type CartLine,
+} from "@/lib/cart";
 type ToastOptions = {
   key?: string;
   duration?: number;
@@ -76,10 +82,10 @@ type Context = {
   deleteAccount: () => Promise<void>;
   setLocation: (value: Location) => void;
   add: (dish: Dish, quantity?: number) => void;
-  setQuantity: (id: string, n: number) => void;
-  setDeliverySlot: (slot: DeliverySlot) => void;
-  confirmCartToday: () => void;
-  clearCart: () => void;
+  setQuantity: (groupId: string, id: string, n: number) => void;
+  setDeliverySlot: (groupId: string, slot: DeliverySlot) => void;
+  confirmCartToday: (groupId: string) => void;
+  clearCart: (groupId?: string) => void;
   locationOpen: boolean;
   setLocationOpen: (open: boolean) => void;
 };
@@ -238,7 +244,7 @@ export function Providers({ children }: { children: ReactNode }) {
       const l = localStorage.getItem("tgbd-location"),
         c = localStorage.getItem("tgbd-cart");
       if (l) setLocationState(JSON.parse(l));
-      if (c) setCart(JSON.parse(c));
+      if (c) setCart(restoreCart(JSON.parse(c)));
     } catch {
       localStorage.removeItem("tgbd-cart");
     }
@@ -428,6 +434,7 @@ export function Providers({ children }: { children: ReactNode }) {
             data.addresses[0];
           if (saved) {
             setLocation({
+              addressId: saved.id,
               address: saved.address,
               lat: Number(saved.lat),
               lng: Number(saved.lng),
@@ -488,23 +495,11 @@ export function Providers({ children }: { children: ReactNode }) {
       toast("Chọn khung giờ giao trước khi thêm món.");
       return;
     }
-    const compatible =
-      !cart.length ||
-      (cart[0].dish.chefId === dish.chefId &&
-        cart[0].dish.meal === dish.meal &&
-        cart[0].dish.cutoffAt === dish.cutoffAt &&
-        cart[0].dish.deliverySlotId === dish.deliverySlotId);
-    if (
-      !compatible &&
-      !window.confirm(
-        "Giỏ đang có món khác bếp, ngày, bữa hoặc khung giao. Xóa giỏ hiện tại để chọn lịch giao mới?",
-      )
-    )
-      return;
-    const existing = compatible
-      ? cart.find((x) => x.dish.menuId === dish.menuId)
-      : undefined;
-    if ((existing?.quantity || 0) + quantity > Math.min(30, dish.stock)) {
+    const existing = cart.find(
+      (line) =>
+        sameDelivery(line.dish, dish) && line.dish.menuId === dish.menuId,
+    );
+    if ((existing?.quantity || 0) + quantity > maxPortions(dish.stock)) {
       toast("Món không còn đủ suất hoặc vượt 30 phần mỗi món.");
       return;
     }
@@ -513,28 +508,22 @@ export function Providers({ children }: { children: ReactNode }) {
       meal: dish.meal,
       role: user?.role,
     });
-    setCart((old) => {
-      const current = compatible ? old : [];
-      const found = current.find((x) => x.dish.menuId === dish.menuId);
-      return found
-        ? current.map((x) =>
-            x.dish.menuId === dish.menuId
-              ? { dish, quantity: x.quantity + quantity }
-              : x,
-          )
-        : [...current, { dish, quantity }];
-    });
-    toast("Đã thêm vào giỏ");
+    const newId = crypto.randomUUID();
+    setCart((old) => addLine(old, dish, quantity, newId));
+    toast(
+      cart.length && !cart.some((line) => sameDelivery(line.dish, dish))
+        ? "Đã thêm vào nhóm giao riêng trong giỏ"
+        : "Đã thêm vào giỏ",
+    );
   };
-  const setQuantity = (id: string, n: number) =>
+  const setQuantity = (groupId: string, id: string, n: number) =>
     setCart((old) =>
-      n <= 0
-        ? old.filter((x) => x.dish.menuId !== id)
-        : old.map((x) =>
-            x.dish.menuId === id
-              ? { ...x, quantity: Math.min(n, x.dish.stock) }
-              : x,
-          ),
+      old.flatMap((line) => {
+        if (line.groupId !== groupId || line.dish.menuId !== id) return [line];
+        return n <= 0
+          ? []
+          : [{ ...line, quantity: Math.min(n, maxPortions(line.dish.stock)) }];
+      }),
     );
   return (
     <AppContext.Provider
@@ -562,9 +551,10 @@ export function Providers({ children }: { children: ReactNode }) {
         setLocation,
         add,
         setQuantity,
-        confirmCartToday: () =>
+        confirmCartToday: (groupId) =>
           setCart((old) =>
             old.map((line) =>
+              line.groupId === groupId &&
               line.dish.mode === "PREORDER" &&
               line.dish.serviceDate === clock.today
                 ? {
@@ -582,19 +572,26 @@ export function Providers({ children }: { children: ReactNode }) {
                 : line,
             ),
           ),
-        setDeliverySlot: (slot) =>
+        setDeliverySlot: (groupId, slot) =>
           setCart((old) =>
-            old.map((line) => ({
-              ...line,
-              dish: {
-                ...line.dish,
-                deliverySlotId: slot.id,
-                deliveryStartsAt: slot.startsAt,
-                deliveryEndsAt: slot.endsAt,
-              },
-            })),
+            old.map((line) =>
+              line.groupId !== groupId
+                ? line
+                : {
+                    ...line,
+                    dish: {
+                      ...line.dish,
+                      deliverySlotId: slot.id,
+                      deliveryStartsAt: slot.startsAt,
+                      deliveryEndsAt: slot.endsAt,
+                    },
+                  },
+            ),
           ),
-        clearCart: () => setCart([]),
+        clearCart: (groupId) =>
+          setCart((old) =>
+            groupId ? old.filter((line) => line.groupId !== groupId) : [],
+          ),
         locationOpen,
         setLocationOpen,
       }}

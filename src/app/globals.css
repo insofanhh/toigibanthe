@@ -7487,3 +7487,80 @@ hr {
     font-size: 16px !important;
   }
 }
+
+/* Separate checkouts retain their delivery information at narrow widths. */
+.cart-group {
+  margin: 20px 0 30px;
+}
+.cart-group h2 {
+  font-size: 17px;
+}
+.cart-group .schedule-summary {
+  margin: 12px 0;
+}
+.portion-picker {
+  display: grid;
+  justify-items: end;
+  flex-shrink: 0;
+  margin-left: auto;
+  gap: 4px;
+}
+.portion-picker small {
+  font-size: 11px;
+  color: var(--muted);
+}
+.portion-picker button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.summary .checkout-line {
+  flex-wrap: wrap;
+  align-items: center;
+}
+.summary .checkout-line > span {
+  flex: 1 1 110px;
+  overflow-wrap: anywhere;
+}
+.summary .checkout-line > strong {
+  text-align: right;
+}
+.prep-breakdown,
+.payment-check {
+  display: grid;
+  gap: 6px;
+  padding: 12px;
+  margin-top: 10px;
+  border-radius: 10px;
+  background: var(--mint);
+  font-size: 13px;
+}
+.payment-check span {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.chef-queues {
+  flex-wrap: wrap;
+}
+.chef-queues a {
+  min-height: 40px;
+  padding: 8px 12px;
+}
+@media (max-width: 600px) {
+  .chef-queues {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding-bottom: 4px;
+  }
+  .chef-queues a {
+    white-space: nowrap;
+  }
+  .dish-order-actions .button {
+    flex-basis: 100%;
+  }
+  .summary .checkout-line > strong {
+    min-width: 100%;
+  }
+}

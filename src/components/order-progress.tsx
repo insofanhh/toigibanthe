@@ -15,19 +15,36 @@ const stages = [
   "COMPLETED",
 ];
 const stageFor = (status: string) =>
-  status === "PAYMENT_REPORTED" ? "PLACED" : status;
+  status === "PAYMENT_REPORTED"
+    ? "PLACED"
+    : status === "EARLY_ALLOWED"
+      ? "ACCEPTED"
+      : status;
 const label = (status: string) =>
-  ORDER_LABELS[status] ||
+  (status === "EARLY_ALLOWED"
+    ? "Khách đồng ý nhận sớm"
+    : ORDER_LABELS[status]) ||
   (status === "PAYMENT_REPORTED" ? "Khách báo đã chuyển khoản" : status);
 
 export function OrderProgress({
   status,
   events,
+  confirmedAt,
 }: {
+  confirmedAt?: string | null;
   status: string;
   events: Event[];
 }) {
   const [selected, setSelected] = useState<string | null>(null);
+  if (confirmedAt && !events.some((e) => e.status === "PAID"))
+    events = [
+      ...events,
+      {
+        status: "PAID",
+        created_at: confirmedAt,
+        note: "Bếp đã xác nhận đủ tiền.",
+      },
+    ];
   const extras = [
     ...new Set([...events.map((e) => stageFor(e.status)), status]),
   ].filter((s) => !stages.includes(s));
@@ -66,7 +83,9 @@ export function OrderProgress({
                 aria-label={`Xem lịch sử ${label(s)}`}
                 aria-expanded={active === s}
                 aria-controls="order-stage-detail"
-                onClick={() => setSelected((current) => (current === s ? null : s))}
+                onClick={() =>
+                  setSelected((current) => (current === s ? null : s))
+                }
               >
                 <span>{done ? <Check size={14} /> : i + 1}</span>
                 <small>{label(s)}</small>

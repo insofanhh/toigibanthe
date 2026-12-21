@@ -5,6 +5,8 @@ import {
   menuOptionMode,
   regularDish,
 } from "../src/lib/menu-availability";
+import { addLine, cartGroups, restoreCart, maxPortions } from "../src/lib/cart";
+import { orderTiming, earliestAction } from "../src/lib/order-timing";
 import type { Dish } from "../src/lib/domain";
 import type { MenuOption } from "../src/lib/preorder-domain";
 import {
@@ -222,4 +224,77 @@ test("automatic hourly windows stop exactly at cutoff, including short last wind
     deliverySlotAvailable(slot, Date.parse("2026-10-07T00:00:00Z")),
     false,
   );
+});
+
+test("cart keeps today, tomorrow, separate time slots and kitchens independent", () => {
+  const today = {
+    chefId: "a",
+    serviceDate: "2026-12-22",
+    meal: "lunch",
+    menuId: "today",
+    mode: "REGULAR",
+    stock: 40,
+  } as Dish;
+  const tomorrow = {
+    ...today,
+    serviceDate: "2026-12-23",
+    mode: "PREORDER",
+    menuId: "tomorrow",
+    deliverySlotId: "13",
+  } as Dish;
+  let cart = addLine([], today, 1, "now");
+  cart = addLine(cart, tomorrow, 1, "later");
+  cart = addLine(cart, { ...tomorrow, deliverySlotId: "14" }, 1, "other-slot");
+  cart = addLine(
+    cart,
+    { ...today, chefId: "b", menuId: "second" },
+    1,
+    "other-chef",
+  );
+  cart = addLine(cart, today, 1, "unused");
+  cart = addLine(cart, { ...today, menuId: "side" }, 1, "unused");
+  const groups = cartGroups(cart);
+  assert.equal(groups.size, 4);
+  assert.deepEqual(
+    groups.get("now")?.map((l) => l.quantity),
+    [2, 1],
+  );
+  assert.equal(groups.get("later")?.[0].quantity, 1);
+  assert.equal(addLine(cart, today, 29, "unused"), cart);
+  assert.equal(maxPortions(2), 2);
+  assert.equal(maxPortions(45), 30);
+  const saved = restoreCart([{ dish: today, quantity: 31, groupId: "" }]);
+  assert.equal(saved[0].quantity, 30);
+  assert.equal(saved[0].groupId, "legacy");
+});
+test("preorder gates cooking, dispatch and delivery separately, respecting opening and explicit consent", () => {
+  const order = {
+    was_preorder: 1,
+    delivery_starts_at: "2026-12-23 06:00:00",
+    scheduled_opens_at: "2026-12-23 02:00:00",
+    prep_minutes: 25,
+    route_duration_seconds: 600,
+  };
+  const starts = Date.parse("2026-12-23T06:00:00Z");
+  const opens = starts - 4 * 3600000;
+  assert.equal(earliestAction(order, "PREPARING"), starts - 35 * 60000);
+  assert.equal(earliestAction(order, "DELIVERING"), starts - 10 * 60000);
+  assert.equal(earliestAction(order, "DELIVERED"), starts);
+  assert.equal(earliestAction(order, "ACCEPTED"), 0);
+  assert.equal(earliestAction({ ...order, was_preorder: 0 }, "DELIVERED"), 0);
+  assert.equal(
+    orderTiming({ ...order, prep_minutes: null, route_duration_seconds: null })
+      ?.PREPARING,
+    starts - 40 * 60000,
+  );
+  for (const action of ["PREPARING", "DELIVERING", "DELIVERED"]) {
+    assert.equal(earliestAction({ ...order, early_allowed: 1 }, action), opens);
+    assert.equal(
+      earliestAction(
+        { ...order, delivery_starts_at: order.scheduled_opens_at },
+        action,
+      ),
+      opens,
+    );
+  }
 });

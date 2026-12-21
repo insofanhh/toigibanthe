@@ -726,6 +726,7 @@ async function dispatch(req: Request) {
           user,
           true,
           url.searchParams.get("filter") === "active",
+          url.searchParams.get("filter") || "",
         ),
       };
     if (action === "sepay") {

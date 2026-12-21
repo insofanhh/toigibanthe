@@ -182,10 +182,14 @@ export async function chefSchedules(user: Actor, date: string) {
     settings: await preorderSettings(),
     schedules: schedules.map((s) => ({ ...s, slots: slots[s.id] || [] })),
     summary: await rows<any>(
-      `SELECT o.meal_id,i.name,SUM(i.quantity) quantity,COUNT(DISTINCT o.id) orders_count
+      `SELECT o.meal_id,i.name,d.starts_at,d.ends_at,SUM(i.quantity) quantity,
+        SUM(CASE WHEN o.status='PAID' THEN i.quantity ELSE 0 END) waiting,
+        SUM(CASE WHEN o.status='ACCEPTED' THEN i.quantity ELSE 0 END) ready,
+        SUM(CASE WHEN o.status='PREPARING' THEN i.quantity ELSE 0 END) cooking
        FROM order_delivery d JOIN orders o ON o.id=d.order_id JOIN order_items i ON i.order_id=o.id
        WHERE o.chef_id=? AND d.service_date=? AND o.status NOT IN ('CANCELLED','REJECTED','EXPIRED')
-       AND o.payment_status IN ('PAID_AUTO','PAID_MANUAL') GROUP BY o.meal_id,i.product_id,i.name`,
+       AND o.payment_status IN ('PAID_AUTO','PAID_MANUAL')
+       GROUP BY d.starts_at,d.ends_at,o.meal_id,i.product_id,i.name ORDER BY d.starts_at,i.name`,
       [chef.id, date],
     ),
   };

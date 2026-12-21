@@ -8,7 +8,7 @@
 4. Trong form món của Hôm nay, có thể tick **Cho phép đặt trước món này vào ngày mai**. Khi lưu, hệ thống tạo món trong các bữa tương ứng ở tab Ngày mai và tự đăng nhận đặt trước. Số suất của hai ngày độc lập; số suất ngày mai khởi tạo theo số vừa nhập. Món đã có ngày mai giữ nguyên số suất, giá và đơn cũ. Bỏ tick không xóa thực đơn ngày mai đã tạo; chỉnh trực tiếp trong tab Ngày mai.
 5. Bấm **Đăng bữa** ngay trong bữa đã có món; bấm **Tạm dừng** để ngừng nhận đơn mới. Không còn khối bốn thẻ bản nháp riêng hoặc form trạng thái. Chef không nhập khung giao hoặc giới hạn đơn từng khung. Hệ thống tự chia mỗi 1 giờ từ giờ mở bán đến giờ hết nhận; đoạn cuối ngắn hơn nếu cần. Ví dụ 06:00–11:00 tạo 06:00–07:00, 07:00–08:00…10:00–11:00.
 6. Home không có tab ngày. Món hôm nay và đặt trước ngày mai nằm chung trong các section; một sản phẩm của một chef chỉ có một thẻ, gộp lựa chọn của cùng sản phẩm. Thẻ có nhãn đang bán/đặt trước/cả hai; ngày giao đặt trước được cố định là ngày mai, không dùng lịch tự nhập.
-7. Món đã mở bán hôm nay thêm thẳng vào giỏ, không chọn bữa/khung giao; nếu nhiều bữa đang mở thì ưu tiên bữa hết nhận sớm nhất. Từ chi tiết món, nút **Đặt trước** chỉ mở các bữa/khung giờ ngày mai. Checkout chỉ cho đổi khung của đơn đặt trước trong cùng bữa; phải kiểm tra lại giá, tồn kho và chỗ trống. Không trộn bếp, ngày, bữa hoặc khung giao trong một đơn.
+7. Món đã mở bán hôm nay thêm thẳng vào giỏ, không chọn bữa/khung giao; nếu nhiều bữa đang mở thì ưu tiên bữa hết nhận sớm nhất. Từ chi tiết món, nút **Đặt trước** chỉ mở các bữa/khung giờ ngày mai. Checkout chỉ cho đổi khung của đơn đặt trước trong cùng bữa; phải kiểm tra lại giá, tồn kho và chỗ trống. Giỏ hàng giữ các nhóm theo bếp, ngày, bữa và khung giao. Mỗi nhóm có phí giao, voucher và thanh toán riêng. Khi tạo đơn, chỉ nhóm vừa đặt được xóa khỏi giỏ.
 
 ## Quy tắc
 
@@ -23,7 +23,7 @@
 - Khung giao tự động dài 1 giờ, khung cuối dừng đúng giờ hết nhận. Khung qua nửa đêm thuộc ngày phục vụ của bữa quẩy đêm. Khung giờ chỉ dùng khi đặt trước ngày mai. Sau khi lịch chuyển thành hôm nay và đã mở bán, đơn mới dùng luồng giao theo thời gian chuẩn bị, không phụ thuộc chỗ trống hay trạng thái của các khung giờ cũ. Giữ suất/thanh toán không vượt giờ hết nhận hoặc giờ kết thúc khung tự động.
 - Giữ suất và chỗ giao khi tạo đơn, tối đa 10 phút để thanh toán, không vượt giờ hết nhận hoặc giờ kết thúc khung tự động. Hết hạn/hủy trả suất và chỗ giao trong cùng transaction. Không trả suất của đơn đã kết thúc lần thứ hai.
 - Thanh toán dùng SePay và tài khoản chef đã chốt trên đơn; webhook và xác nhận thủ công giữ luồng hiện tại. Không thu thêm tiền lúc mở bán.
-- Chef được nhận đơn trước, nhưng chỉ bắt đầu chuẩn bị từ giờ mở bán. Đơn đặt trước đã nhận được khách hủy trước hạn hủy, đi kèm yêu cầu hoàn tiền theo luồng hiện tại. Sau hạn, liên hệ bếp/hỗ trợ.
+- Chef được nhận đơn trước. Giờ xuất phát sớm nhất là đầu khung giao trừ thời gian di chuyển (mặc định 15 phút khi thiếu dữ liệu). Giờ chuẩn bị trừ thêm thời gian nấu lâu nhất trong đơn (mặc định 25 phút). Cả hai mốc không sớm hơn giờ mở bán. Chỉ được báo đã giao từ đầu khung. Sau khi bữa mở, khách có thể xác nhận đồng ý nhận sớm để bếp thực hiện ngay. Hệ thống lưu sự đồng ý trong lịch sử đơn và giữ nguyên khung giờ gốc. Đơn đặt trước đã nhận được khách hủy trước hạn hủy, đi kèm yêu cầu hoàn tiền theo luồng hiện tại. Sau hạn, liên hệ bếp/hỗ trợ.
 - Đổi giờ mặc định không đổi lịch đã tạo hoặc đơn cũ. Lịch trên đơn đã tạo không đổi. Khung thủ công từ phiên bản cũ được thay bằng khung tự động cho đơn mới; các bản ghi và ảnh chụp lịch trên đơn cũ được giữ nguyên. Giá mới chỉ áp dụng cho đơn mới.
 
 ## Realtime và tác vụ nền
@@ -35,7 +35,7 @@
 
 ## Theo dõi
 
-User có nhóm đặt trước; chef có bộ lọc đặt trước và tổng suất theo món/bữa. Admin tổng quan có số đơn cần phục vụ, số suất, giá trị đã trả và đơn quá giờ giao, cùng bảng theo ngày/bếp. Giá trị đã nhận trước được ghi rõ và không cộng thành doanh số hoàn thành.
+Khách có nhóm đặt trước. Bếp lọc đơn theo tiến độ và xem tổng suất từng món theo khung giao. Chờ nhận, cần nấu và đang nấu lần lượt chỉ tính đơn đã thanh toán chờ bếp, đơn đã nhận và đơn đang chuẩn bị. Đơn hoàn thành chỉ tính vào số đã bán. Admin tổng quan có số đơn cần phục vụ, số suất, giá trị đã trả và đơn quá giờ giao, cùng bảng theo ngày/bếp. Giá trị đã nhận trước được ghi rõ và không cộng thành doanh số hoàn thành.
 
 ## Kiểm thử
 

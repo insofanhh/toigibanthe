@@ -1,3 +1,4 @@
+import { earliestAction, orderTiming } from "./order-timing";
 import { ensureAutomaticDeliverySlots } from "./automatic-delivery";
 import { ensurePreorderSchema } from "./preorder-schema";
 import { validateOrderMenu, catalogChanged } from "./preorders";
@@ -94,12 +95,14 @@ export type OrderRecord = {
   delivery_starts_at?: string;
   delivery_ends_at?: string;
   scheduled_opens_at?: string;
+  prep_minutes?: number | null;
+  early_allowed?: number;
   cancel_before?: string;
   items?: unknown[];
   events?: unknown[];
 };
 const orderSQL =
-  'SELECT o.*,d.service_date,d.was_preorder,d.starts_at delivery_starts_at,d.ends_at delivery_ends_at,d.opens_at scheduled_opens_at,d.cancel_before,c.name chef_name,c.avatar_url chef_avatar,c.address chef_address,c.user_id chef_user_id,COALESCE(ps.automatic,0) automatic_payment,(SELECT COALESCE(SUM(t.amount),0) FROM sepay_transactions t WHERE t.order_id=o.id AND t.result IN ("PARTIAL","PAID","OVERPAID")) received_amount FROM orders o JOIN chefs c ON c.id=o.chef_id LEFT JOIN sepay_order_settings ps ON ps.order_id=o.id LEFT JOIN order_delivery d ON d.order_id=o.id';
+  'SELECT o.*,CASE WHEN d.was_preorder THEN (SELECT MAX(p.prep_minutes) FROM order_items oi JOIN products p ON p.id=oi.product_id WHERE oi.order_id=o.id) END prep_minutes,EXISTS(SELECT 1 FROM order_events ev WHERE ev.order_id=o.id AND ev.status=\'EARLY_ALLOWED\' AND ev.actor_id=o.user_id) early_allowed,d.service_date,d.was_preorder,d.starts_at delivery_starts_at,d.ends_at delivery_ends_at,d.opens_at scheduled_opens_at,d.cancel_before,c.name chef_name,c.avatar_url chef_avatar,c.address chef_address,c.user_id chef_user_id,COALESCE(ps.automatic,0) automatic_payment,(SELECT COALESCE(SUM(t.amount),0) FROM sepay_transactions t WHERE t.order_id=o.id AND t.result IN ("PARTIAL","PAID","OVERPAID")) received_amount FROM orders o JOIN chefs c ON c.id=o.chef_id LEFT JOIN sepay_order_settings ps ON ps.order_id=o.id LEFT JOIN order_delivery d ON d.order_id=o.id';
 export async function getOrder(
   id: string,
   user: Actor,
@@ -220,7 +223,7 @@ export async function expirePendingOrder(db: DB, o: OrderRecord | undefined) {
     "order",
     "Đơn hết hạn",
     `Kiểm tra giao dịch tới trễ nếu khách đã chuyển cho đơn ${o.code}.`,
-    `/chef?order=${o.id}`,
+    `/orders/${o.id}`,
   );
   o.status = "EXPIRED";
   o.payment_status = ["PARTIAL", "PAYMENT_REVIEW"].includes(o.payment_status)
@@ -548,7 +551,7 @@ export async function createOrder(user: Actor, input: Checkout) {
         automatic
           ? `Đơn ${code}. SePay sẽ tự xác nhận khi nhận đủ tiền.`
           : `Đơn ${code}. Kiểm tra giao dịch nhận tiền hoặc bật SePay trong cài đặt.`,
-        `/chef?order=${id}`,
+        `/orders/${id}`,
       );
       await notify(
         db,
@@ -577,6 +580,7 @@ export async function listOrders(
   user: Actor,
   chefMode = false,
   activeOnly = false,
+  queue = "",
 ) {
   await expireOrders();
   const conditions: string[] = [],
@@ -597,10 +601,29 @@ export async function listOrders(
     conditions.push(`o.status IN (${statuses.map(() => "?").join(",")})`);
     values.push(...statuses);
   }
+  const queueConditions: Record<string, string> = {
+    payment: "o.status IN ('PLACED','PAID')",
+    upcoming: "o.status='ACCEPTED'",
+    preparing: "o.status='PREPARING'",
+    delivering: "o.status='DELIVERING'",
+    delivered: "o.status='DELIVERED'",
+    history: "o.status IN ('COMPLETED','CANCELLED','REJECTED','EXPIRED')",
+    preorder:
+      "d.was_preorder=TRUE AND o.status IN ('PLACED','PAID','ACCEPTED','PREPARING','DELIVERING')",
+  };
+  const selectedQueue =
+    chefMode && Object.hasOwn(queueConditions, queue)
+      ? queueConditions[queue]
+      : null;
+  if (selectedQueue) conditions.push(selectedQueue);
+  const prioritize =
+    chefMode && (activeOnly || (selectedQueue && queue !== "history"));
   const orders = await rows<OrderRecord>(
     orderSQL +
       (conditions.length ? " WHERE " + conditions.join(" AND ") : "") +
-      " ORDER BY o.created_at DESC LIMIT 100",
+      (prioritize
+        ? " ORDER BY COALESCE(d.starts_at,o.created_at),o.created_at LIMIT 100"
+        : " ORDER BY o.created_at DESC LIMIT 100"),
     values,
   );
   const items = orders.length
@@ -645,6 +668,36 @@ export async function transition(
       isChef = o.chef_user_id === user.id,
       isUser = o.user_id === user.id,
       isAdmin = user.role === "admin";
+    if (action === "allow-early") {
+      if (!isUser || isChef)
+        throw new AppError("Chỉ khách đặt món được đồng ý nhận sớm.", 403);
+      const times = orderTiming(o);
+      if (
+        !times ||
+        !["ACCEPTED", "PREPARING", "DELIVERING"].includes(o.status) ||
+        Date.now() < times.opens ||
+        Date.now() >= times.starts
+      )
+        throw new AppError("Đơn chưa thể thay đổi thời gian nhận.", 409);
+      if (!o.early_allowed) {
+        await event(
+          db,
+          o,
+          user.id,
+          "EARLY_ALLOWED",
+          "Khách đồng ý nhận món sớm hơn khung đã chọn.",
+        );
+        await notify(
+          db,
+          o.chef_user_id,
+          "order",
+          "Khách đồng ý nhận sớm",
+          "Đơn " + o.code + " có thể giao ngay.",
+          "/orders/" + id,
+        );
+      }
+      return { ok: true };
+    }
     if (action === "report-payment") {
       if (!isUser)
         throw new AppError("Chỉ khách đặt được báo chuyển khoản.", 403);
@@ -665,7 +718,7 @@ export async function transition(
         "order",
         "Khách đã báo chuyển khoản",
         `Kiểm tra tiền thực nhận cho đơn ${o.code}.`,
-        `/chef?order=${id}`,
+        `/orders/${id}`,
       );
       return { ok: true };
     }
@@ -763,12 +816,15 @@ export async function transition(
       if (ORDER_NEXT[o.status] !== target)
         throw new AppError("Trạng thái chuyển chưa hợp lệ.");
     }
-    if (
-      target === "PREPARING" &&
-      o.scheduled_opens_at &&
-      parseUTC(o.scheduled_opens_at).getTime() > Date.now()
-    )
-      throw new AppError("Chưa đến giờ chuẩn bị của đơn đặt trước.");
+    if (Date.now() < earliestAction(o, target))
+      throw new AppError(
+        target === "PREPARING"
+          ? "Chưa đến giờ chuẩn bị của đơn đặt trước."
+          : target === "DELIVERING"
+            ? "Chưa đến giờ xuất phát giao món."
+            : "Chưa đến khung giao. Khách cần đồng ý trước khi nhận sớm.",
+        409,
+      );
     if (TERMINAL.includes(o.status)) throw new AppError("Đơn đã kết thúc.");
     await exec(
       "UPDATE orders SET status=?,cancellation_reason=?,updated_at=? WHERE id=?",
@@ -812,7 +868,7 @@ export async function transition(
         "order",
         isAdmin ? "Quản trị cập nhật đơn" : "Khách cập nhật đơn",
         `Đơn ${o.code} đã cập nhật.`,
-        `/chef?order=${id}`,
+        `/orders/${id}`,
       );
     return { ok: true, refundRequested };
   });

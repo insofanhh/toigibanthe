@@ -19,7 +19,7 @@ const original = new URL(
   process.env.DELIVERY_TEST_DATABASE_URL || process.env.DATABASE_URL!,
 );
 assert.equal(original.hostname, "127.0.0.1");
-assert.equal(original.port, "3307");
+assert.equal(original.port, process.env.TEST_MYSQL_PORT || "3307");
 const name = "tgbd_delivery_test_" + randomUUID().replaceAll("-", "");
 assert.match(name, /^tgbd_delivery_test_[a-f0-9]{32}$/);
 const setup = await mysql.createConnection({
@@ -224,7 +224,7 @@ try {
   assert.equal(notification.user_id, actors[0].id);
   assert.equal(notification.category, "order");
   assert.equal(notification.href, "/orders/" + id);
-  assert.ok(notification.body.includes("Tôi đã nhận món"));
+  assert.ok(notification.body.includes("Đã nhận món"));
   assert.equal(
     (
       await rows<any>(

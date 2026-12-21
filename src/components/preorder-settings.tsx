@@ -4,7 +4,7 @@ import { useState } from "react";
 import { CalendarDays, Save, Play, Pause } from "lucide-react";
 import { Button, Field, Notice, useLoad } from "./app";
 import { post, useApp } from "./providers";
-import { displayServiceDate } from "@/lib/preorder-domain";
+import { displayServiceDate, deliveryTime } from "@/lib/preorder-domain";
 import { money, MEAL_NAMES, type MealId } from "@/lib/domain";
 
 export function ChefMealPublication({
@@ -94,16 +94,33 @@ export function ChefPreparationSummary({
   summary,
 }: {
   date: string;
-  summary: { name: string; meal_id: MealId; quantity: number }[];
+  summary: {
+    name: string;
+    meal_id: MealId;
+    quantity: number;
+    starts_at: string;
+    ends_at: string;
+    waiting: number;
+    ready: number;
+    cooking: number;
+  }[];
 }) {
   if (!summary.length) return null;
   return (
     <section className="panel">
-      <h3>Số suất đã thanh toán cần chuẩn bị · {displayServiceDate(date)}</h3>
+      <h3>Đơn đặt trước · {displayServiceDate(date)}</h3>
       {summary.map((r, index) => (
-        <p key={index}>
-          {r.name} · {MEAL_NAMES[r.meal_id]} <strong>{r.quantity} suất</strong>
-        </p>
+        <div className="prep-breakdown" key={index}>
+          <strong>
+            {deliveryTime(r.starts_at)}–{deliveryTime(r.ends_at)} · {r.name}
+          </strong>
+          <small>
+            {MEAL_NAMES[r.meal_id]} · Đã bán {r.quantity} suất
+          </small>
+          <span>
+            Chờ nhận {r.waiting} · Cần nấu {r.ready} · Đang nấu {r.cooking}
+          </span>
+        </div>
       ))}
     </section>
   );
