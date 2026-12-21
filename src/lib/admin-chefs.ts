@@ -33,11 +33,12 @@ function parse(p: URLSearchParams, now: Date) {
 const ledger = `WITH event_times AS (SELECT e.order_id,
  MIN(CASE WHEN e.status='PAID' THEN e.created_at END) paid_at,MIN(CASE WHEN e.status='ACCEPTED' THEN e.created_at END) accepted_at,
  MIN(CASE WHEN e.status='COMPLETED' THEN e.created_at END) finished_at,
+ MAX(e.status='ACCEPTED' AND e.actor_id='system:sepay') auto_accepted,
  MAX(e.status='REJECTED' AND e.actor_id=c.user_id) chef_rejected,
  MAX(e.status='CANCELLED' AND e.actor_id=o.user_id) user_cancelled,
  MAX(e.status IN ('CANCELLED','REJECTED') AND e.actor_id<>o.user_id AND e.actor_id<>c.user_id) other_cancelled
  FROM order_events e JOIN orders o ON o.id=e.order_id JOIN chefs c ON c.id=o.chef_id GROUP BY e.order_id),
- ledger AS (SELECT o.*,COALESCE(e.paid_at,o.payment_confirmed_at) paid_at,e.accepted_at,
+ ledger AS (SELECT o.*,COALESCE(e.paid_at,o.payment_confirmed_at) paid_at,e.accepted_at,COALESCE(e.auto_accepted,0) auto_accepted,
  ${COMPLETED_AT_SQL} completed_at,
  e.finished_at IS NULL AND o.status='COMPLETED' legacy_completed,COALESCE(e.chef_rejected,0) chef_rejected,COALESCE(e.user_cancelled,0) user_cancelled,COALESCE(e.other_cancelled,0) other_cancelled
  FROM orders o LEFT JOIN event_times e ON e.order_id=o.id)`;
@@ -229,7 +230,7 @@ async function loadFacts(f: ChefFilter, now: Date) {
       ),
       rows<Record<string, any>>(
         ledger +
-          `, acceptance AS (SELECT chef_id,TIMESTAMPDIFF(SECOND,paid_at,accepted_at)/60 minutes FROM ledger WHERE paid_at>=? AND paid_at<? AND accepted_at>=paid_at AND (?='' OR meal_id=?)),ranked AS (SELECT *,ROW_NUMBER() OVER (PARTITION BY chef_id ORDER BY minutes) rn,COUNT(*) OVER (PARTITION BY chef_id) n FROM acceptance) SELECT chef_id,AVG(minutes) accept_median,MAX(n) accept_samples FROM ranked WHERE rn IN (FLOOR((n+1)/2),FLOOR((n+2)/2)) GROUP BY chef_id`,
+          `, acceptance AS (SELECT chef_id,TIMESTAMPDIFF(SECOND,paid_at,accepted_at)/60 minutes FROM ledger WHERE paid_at>=? AND paid_at<? AND auto_accepted=0 AND accepted_at>=paid_at AND (?='' OR meal_id=?)),ranked AS (SELECT *,ROW_NUMBER() OVER (PARTITION BY chef_id ORDER BY minutes) rn,COUNT(*) OVER (PARTITION BY chef_id) n FROM acceptance) SELECT chef_id,AVG(minutes) accept_median,MAX(n) accept_samples FROM ranked WHERE rn IN (FLOOR((n+1)/2),FLOOR((n+2)/2)) GROUP BY chef_id`,
         [from, to, f.meal, f.meal],
       ),
       rows<{ id: string; cutoff_time: string; day_offset: number }>(

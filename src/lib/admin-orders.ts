@@ -423,7 +423,12 @@ function durationCandidates(ctx: Context, onlyChef = false) {
   const f = ctx.f,
     stages = [
       ["payment", "r.created_at", "r.paid_at", "1"],
-      ["accept", "r.paid_at", "r.accepted_at", "r.payment_source='auto'"],
+      [
+        "accept",
+        "r.paid_at",
+        "r.accepted_at",
+        "r.payment_source='auto' AND r.auto_accepted=0",
+      ],
       ["prepare", "r.accepted_at", "r.preparing_at", "1"],
       ["dispatch", "r.preparing_at", "r.delivering_at", "1"],
       ["delivery", "r.delivering_at", "r.delivered_at", "1"],
@@ -635,8 +640,8 @@ export async function adminOrderDetail(
       values = f.stage === "all" ? [id] : [id, f.stage];
     const page = await paginate(
       ctx,
-      `SELECT e.id,e.status,e.note,e.created_at,e.actor_id,COALESCE(u.name,'Chưa xác định') actor_name,CASE WHEN e.status='EXPIRED' THEN 'system' WHEN u.role='admin' THEN 'admin' WHEN e.actor_id=? THEN 'customer' WHEN e.actor_id=? THEN 'chef' ELSE 'unknown' END actor_role FROM order_events e LEFT JOIN users u ON u.id=e.actor_id WHERE e.order_id=?${where}`,
-      "e.created_at DESC,e.id DESC",
+      `SELECT e.id,e.status,e.note,e.created_at,e.actor_id,CASE WHEN e.actor_id='system:sepay' THEN 'SePay' ELSE COALESCE(u.name,'Chưa xác định') END actor_name,CASE WHEN e.status='EXPIRED' OR e.actor_id='system:sepay' THEN 'system' WHEN u.role='admin' THEN 'admin' WHEN e.actor_id=? THEN 'customer' WHEN e.actor_id=? THEN 'chef' ELSE 'unknown' END actor_role FROM order_events e LEFT JOIN users u ON u.id=e.actor_id WHERE e.order_id=?${where}`,
+      "e.created_at DESC,CASE e.status WHEN 'PLACED' THEN 0 WHEN 'PAID' THEN 1 WHEN 'ACCEPTED' THEN 2 ELSE 3 END DESC,e.id DESC",
       f.page,
       [
         r.user_id,

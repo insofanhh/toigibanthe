@@ -1056,7 +1056,7 @@ try {
     "DUPLICATE",
     "PAID",
   ]);
-  assert.equal((await read(exact.id)).status, "PAID");
+  assert.equal((await read(exact.id)).status, "ACCEPTED");
   assert.equal((await read(exact.id)).payment_status, "PAID_AUTO");
   assert.equal(
     (
@@ -1081,12 +1081,50 @@ try {
     "DUPLICATE",
   );
   assert.equal(
-    (await api(`orders/${exact.id}/action`, { action: "ACCEPTED" })).status,
+    (await api("orders/" + exact.id + "/action", { action: "ACCEPTED" }))
+      .status,
+    409,
+  );
+  const details = (await api("orders/" + exact.id, undefined, 1)).data;
+  assert.equal(details.order.auto_accepted, 1);
+  assert.deepEqual(
+    details.events.map((e: { status: string }) => e.status),
+    ["PAID", "ACCEPTED"],
+  );
+  assert.ok(
+    details.events.every(
+      (e: { created_at: string }) =>
+        e.created_at === details.order.payment_confirmed_at,
+    ),
+  );
+  assert.equal(
+    (await api("orders/" + exact.id + "/action", { action: "PREPARING" }))
+      .status,
     200,
   );
+  assert.equal((await read(exact.id)).status, "PREPARING");
   assert.equal((await read(exact.id)).payment_status, "PAID_AUTO");
+  assert.equal(
+    (
+      await api("orders/" + exact.id + "/action", {
+        action: "REJECTED",
+        note: "Không thể giao",
+      })
+    ).status,
+    400,
+  );
+  const legacyWaiting = await order({ status: "PAID", payment: "PAID_AUTO" });
+  assert.equal(
+    (
+      await api("orders/" + legacyWaiting.id + "/action", {
+        action: "ACCEPTED",
+      })
+    ).status,
+    200,
+  );
+  assert.equal((await read(legacyWaiting.id)).status, "ACCEPTED");
   console.log(
-    "PASS: auth, khớp tài khoản/mã/thời gian; webhook đồng thời chỉ thanh toán một lần; chef nhận đơn đã trả tiền",
+    "PASS: webhook đồng thời chỉ ghi một lần, đơn tự nhận khi đủ tiền, bếp bắt đầu chuẩn bị ngay và đơn PAID cũ vẫn nhận được",
   );
 
   const unreferenced = await order();
@@ -1178,6 +1216,7 @@ try {
       .result,
     "PAID",
   );
+  assert.equal((await read(partial.id)).status, "ACCEPTED");
   const over = await order();
   assert.equal(
     (await webhook(payload(over.code, { transferAmount: 60000 }))).data.result,
@@ -1254,6 +1293,7 @@ try {
   );
   const reject = await order();
   await webhook(payload(reject.code));
+  assert.equal((await read(reject.id)).status, "ACCEPTED");
   assert.equal(
     (
       await api(`orders/${reject.id}/action`, {

@@ -377,8 +377,18 @@ try {
   await receiveSePay(chefId, webhook);
   assert.equal(
     (await getOrder(third.id, user)).status,
-    "PAID",
-    "SePay confirms payment before the service day",
+    "ACCEPTED",
+    "SePay confirms and accepts a preorder before the service day",
+  );
+  assert.equal((await getOrder(third.id, chef)).payment_status, "PAID_AUTO");
+  await assert.rejects(
+    () => transition(chef, third.id, "PREPARING"),
+    /Chưa đến giờ chuẩn bị/,
+  );
+  assert.ok(
+    (await listOrders(chef, true, false, "upcoming")).some(
+      (o) => o.id === third.id,
+    ),
   );
   await exec("UPDATE order_delivery SET cancel_before=? WHERE order_id=?", [
     sqlDate(new Date(Date.now() - 1000)),

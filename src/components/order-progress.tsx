@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Check, ChevronDown } from "lucide-react";
 import { ORDER_LABELS, parseUTC } from "@/lib/domain";
 
@@ -62,6 +62,43 @@ export function OrderProgress({
     ? events.filter((e) => stageFor(e.status) === active)
     : [];
   const at = stages.indexOf(status);
+  const track = useRef<HTMLDivElement>(null);
+  const previous = useRef(at - 1);
+  useLayoutEffect(() => {
+    // Show the last hop on entry, then only the steps crossed by a status update.
+    const from = previous.current;
+    previous.current = at;
+    if (
+      !track.current ||
+      from < 0 ||
+      at <= from ||
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    )
+      return;
+    const duration = Math.min(540, 1200 / (at - from));
+    for (let i = from + 1; i <= at; i++) {
+      const step = track.current.children[i];
+      const delay = (i - from - 1) * duration;
+      step
+        .querySelector(".progress-line")
+        ?.animate?.([{ transform: "scaleX(0)" }, { transform: "scaleX(1)" }], {
+          duration,
+          delay,
+          easing: "ease-in-out",
+          fill: "backwards",
+        });
+      step
+        .querySelector(".progress-step span")
+        ?.animate?.(
+          [
+            { transform: "scale(1)" },
+            { transform: "scale(1.12)" },
+            { transform: "scale(1)" },
+          ],
+          { duration: 240, delay: delay + duration, easing: "ease-out" },
+        );
+    }
+  }, [at]);
   return (
     <section
       className="panel order-tracking"
@@ -71,14 +108,18 @@ export function OrderProgress({
         <h2>Tiến trình đơn</h2>
         <span className="muted small">Chạm để xem chi tiết</span>
       </div>
-      <div className="order-progress">
+      <div className="order-progress" ref={track}>
         {steps.map((s, i) => {
           const recorded = events.some((e) => stageFor(e.status) === s);
           const done = recorded || (at >= i && i < stages.length);
           return (
             <div key={s} className={done ? "done" : ""}>
+              {i > 0 && done && (
+                <i className="progress-line" aria-hidden="true" />
+              )}
               <button
                 type="button"
+                aria-current={s === status ? "step" : undefined}
                 className={`progress-step ${active === s ? "selected" : ""}`}
                 aria-label={`Xem lịch sử ${label(s)}`}
                 aria-expanded={active === s}

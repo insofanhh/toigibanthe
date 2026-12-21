@@ -45,6 +45,7 @@ export function orderLedger(f: OrderReportFilter, id?: string) {
  event_times AS (
  SELECT order_id,MIN(CASE WHEN status='PAID' THEN created_at END) paid_event_at,
  MIN(CASE WHEN status='PAID' AND note LIKE 'SePay%' THEN created_at END) auto_paid_at,
+ MAX(status='ACCEPTED' AND actor_id='system:sepay') auto_accepted,
  MIN(CASE WHEN status='ACCEPTED' THEN created_at END) accepted_at,
  MIN(CASE WHEN status='PREPARING' THEN created_at END) preparing_at,
  MIN(CASE WHEN status='DELIVERING' THEN created_at END) delivering_at,
@@ -70,7 +71,7 @@ export function orderLedger(f: OrderReportFilter, id?: string) {
  SUM(NOT COALESCE(t.result IN ('PARTIAL','PAID','OVERPAID','LATE','EXTRA_PAYMENT') AND t.chef_id=o.chef_id AND t.bank_bin=o.bank_bin AND t.account_number=o.account_no AND COALESCE(d.sub_account,'')='',0)) invalid_transactions
  FROM sepay_transactions t JOIN scoped_orders o ON o.id=t.order_id LEFT JOIN sepay_transaction_details d ON d.chef_id=t.chef_id AND d.transaction_id=t.transaction_id GROUP BY t.order_id
 ), ledger AS (
- SELECT o.*,COALESCE(e.paid_event_at,o.payment_confirmed_at) paid_at,e.auto_paid_at,e.accepted_at,e.preparing_at,e.delivering_at,e.delivered_at,${COMPLETED_AT_SQL} completed_at,
+ SELECT o.*,COALESCE(e.paid_event_at,o.payment_confirmed_at) paid_at,e.auto_paid_at,COALESCE(e.auto_accepted,0) auto_accepted,e.accepted_at,e.preparing_at,e.delivering_at,e.delivered_at,${COMPLETED_AT_SQL} completed_at,
  e.finished_at IS NULL AND o.status='COMPLETED' legacy_completed,
  CASE WHEN e.auto_paid_at IS NOT NULL THEN 'auto' WHEN mp.manual_at IS NOT NULL OR o.payment_status='PAID_MANUAL' THEN 'manual' WHEN COALESCE(e.paid_event_at,o.payment_confirmed_at) IS NOT NULL THEN 'unknown' ELSE 'unpaid' END payment_source,
  CASE WHEN o.status='PLACED' THEN o.created_at WHEN o.status='PAID' THEN COALESCE(e.entered_at,o.payment_confirmed_at) ELSE e.entered_at END stage_at,

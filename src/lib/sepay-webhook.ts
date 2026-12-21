@@ -305,30 +305,38 @@ export async function receiveSePay(chefId: string, request: Request) {
       );
       return result("PARTIAL");
     }
+    // The order row is locked. Commit both milestones with the receipt and notifications.
+    const confirmedAt = sqlDate();
     await exec(
-      'UPDATE orders SET status="PAID",payment_status="PAID_AUTO",payment_confirmed_at=?,updated_at=? WHERE id=?',
-      [sqlDate(), sqlDate(), order.id],
+      'UPDATE orders SET status="ACCEPTED",payment_status="PAID_AUTO",payment_confirmed_at=?,updated_at=? WHERE id=?',
+      [confirmedAt, confirmedAt, order.id],
       db,
     );
-    await analyticsLive(db, order.id);
     await exec(
-      "INSERT INTO order_events VALUES (?,?,?,?,?,?)",
+      "INSERT INTO order_events (id,order_id,actor_id,status,note,created_at) VALUES (?,?,?,?,?,?),(?,?,?,?,?,?)",
       [
         randomUUID(),
         order.id,
-        order.chef_user_id,
+        "system:sepay",
         "PAID",
-        `SePay xác nhận đủ tiền · giao dịch #${b.id}`,
-        sqlDate(),
+        "SePay xác nhận đủ tiền · giao dịch #" + b.id,
+        confirmedAt,
+        randomUUID(),
+        order.id,
+        "system:sepay",
+        "ACCEPTED",
+        "Hệ thống tự động nhận đơn cho bếp sau khi SePay xác nhận đủ tiền.",
+        confirmedAt,
       ],
       db,
     );
+    await analyticsLive(db, order.id);
     await notify(
       db,
       order.user_id,
       "order",
       "Thanh toán thành công",
-      `Đơn ${order.code} đã được xác nhận thanh toán. Đang chờ bếp nhận đơn.`,
+      `Bếp đã nhận đơn ${order.code}. Thanh toán đã được xác nhận.`,
       `/orders/${order.id}`,
     );
     await notify(
@@ -336,7 +344,7 @@ export async function receiveSePay(chefId: string, request: Request) {
       order.chef_user_id,
       "order",
       "Đơn đã thanh toán",
-      `Đơn ${order.code} đã nhận đủ tiền. Bạn có thể nhận đơn để chuẩn bị.`,
+      `Đơn ${order.code} đã được tự động nhận. Kiểm tra thời gian chuẩn bị và giao món.`,
       `/orders/${order.id}`,
     );
     return result("PAID");

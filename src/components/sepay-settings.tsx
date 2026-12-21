@@ -93,7 +93,7 @@ export function SePaySettings() {
               name="enabled"
               defaultChecked={data.enabled}
             />{" "}
-            Tự xác nhận tiền qua SePay
+            Tự xác nhận tiền và nhận đơn qua SePay
           </label>
           <Field label="URL nhận webhook">
             <div className="sepay-copy">

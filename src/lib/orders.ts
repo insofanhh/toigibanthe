@@ -62,6 +62,7 @@ export type OrderRecord = {
   payment_status: string;
   payment_reported: number;
   automatic_payment: number;
+  auto_accepted?: number;
   received_amount: number;
   subtotal: number;
   discount: number;
@@ -102,7 +103,7 @@ export type OrderRecord = {
   events?: unknown[];
 };
 const orderSQL =
-  'SELECT o.*,CASE WHEN d.was_preorder THEN (SELECT MAX(p.prep_minutes) FROM order_items oi JOIN products p ON p.id=oi.product_id WHERE oi.order_id=o.id) END prep_minutes,EXISTS(SELECT 1 FROM order_events ev WHERE ev.order_id=o.id AND ev.status=\'EARLY_ALLOWED\' AND ev.actor_id=o.user_id) early_allowed,d.service_date,d.was_preorder,d.starts_at delivery_starts_at,d.ends_at delivery_ends_at,d.opens_at scheduled_opens_at,d.cancel_before,c.name chef_name,c.avatar_url chef_avatar,c.address chef_address,c.user_id chef_user_id,COALESCE(ps.automatic,0) automatic_payment,(SELECT COALESCE(SUM(t.amount),0) FROM sepay_transactions t WHERE t.order_id=o.id AND t.result IN ("PARTIAL","PAID","OVERPAID")) received_amount FROM orders o JOIN chefs c ON c.id=o.chef_id LEFT JOIN sepay_order_settings ps ON ps.order_id=o.id LEFT JOIN order_delivery d ON d.order_id=o.id';
+  "SELECT o.*,EXISTS(SELECT 1 FROM order_events ev WHERE ev.order_id=o.id AND ev.status='ACCEPTED' AND ev.actor_id='system:sepay') auto_accepted,CASE WHEN d.was_preorder THEN (SELECT MAX(p.prep_minutes) FROM order_items oi JOIN products p ON p.id=oi.product_id WHERE oi.order_id=o.id) END prep_minutes,EXISTS(SELECT 1 FROM order_events ev WHERE ev.order_id=o.id AND ev.status='EARLY_ALLOWED' AND ev.actor_id=o.user_id) early_allowed,d.service_date,d.was_preorder,d.starts_at delivery_starts_at,d.ends_at delivery_ends_at,d.opens_at scheduled_opens_at,d.cancel_before,c.name chef_name,c.avatar_url chef_avatar,c.address chef_address,c.user_id chef_user_id,COALESCE(ps.automatic,0) automatic_payment,(SELECT COALESCE(SUM(t.amount),0) FROM sepay_transactions t WHERE t.order_id=o.id AND t.result IN (\"PARTIAL\",\"PAID\",\"OVERPAID\")) received_amount FROM orders o JOIN chefs c ON c.id=o.chef_id LEFT JOIN sepay_order_settings ps ON ps.order_id=o.id LEFT JOIN order_delivery d ON d.order_id=o.id";
 export async function getOrder(
   id: string,
   user: Actor,
@@ -549,7 +550,7 @@ export async function createOrder(user: Actor, input: Checkout) {
         "order",
         "Đơn mới chờ thanh toán",
         automatic
-          ? `Đơn ${code}. SePay sẽ tự xác nhận khi nhận đủ tiền.`
+          ? `Đơn ${code}. Hệ thống sẽ tự nhận đơn khi SePay xác nhận đủ tiền.`
           : `Đơn ${code}. Kiểm tra giao dịch nhận tiền hoặc bật SePay trong cài đặt.`,
         `/orders/${id}`,
       );
@@ -727,9 +728,10 @@ export async function transition(
     if (target === "ACCEPTED") {
       if (!isChef && !isAdmin)
         throw new AppError("Chỉ bếp phụ trách được xác nhận tiền.", 403);
-      if (o.status === "PAID" && o.payment_status === "PAID_AUTO") {
-        // Accepting a paid order is a kitchen decision, not a payment confirmation.
-      } else {
+      // Keep manual acceptance available for previously paid orders.
+      if (o.status === "ACCEPTED")
+        throw new AppError("Bếp đã nhận đơn này.", 409);
+      if (!(o.status === "PAID" && o.payment_status === "PAID_AUTO")) {
         if (o.automatic_payment && !isAdmin)
           throw new AppError(
             "SePay sẽ tự xác nhận thanh toán. Hãy chờ webhook báo tiền vào.",
@@ -766,6 +768,10 @@ export async function transition(
         throw new AppError("Không có quyền từ chối.", 403);
       if (target === "CANCELLED" && !isUser && !isAdmin)
         throw new AppError("Không có quyền hủy.", 403);
+      const rejectBeforeCooking =
+        target === "REJECTED" &&
+        o.status === "ACCEPTED" &&
+        Boolean(o.auto_accepted);
       const scheduledCancellation =
         Boolean(o.was_preorder) &&
         o.status === "ACCEPTED" &&
@@ -783,6 +789,7 @@ export async function transition(
       if (
         !["PLACED", "PAID"].includes(o.status) &&
         !scheduledCancellation &&
+        !rejectBeforeCooking &&
         !(isAdmin && o.status === "ACCEPTED")
       )
         throw new AppError("Đơn đang được xử lý. Vui lòng liên hệ hỗ trợ.");

@@ -3074,8 +3074,8 @@ function OrderDetail({ id }: { id: string }) {
                   <>
                     {o.automatic_payment ? (
                       <Notice>
-                        SePay sẽ tự xác nhận khi nhận đủ tiền. Bếp có thể nhận
-                        đơn sau khi trạng thái chuyển sang Đã thanh toán.
+                        Hệ thống sẽ tự nhận đơn cho bếp khi SePay xác nhận đủ
+                        tiền.
                       </Notice>
                     ) : (
                       <>
@@ -3182,7 +3182,7 @@ function OrderDetail({ id }: { id: string }) {
                         <Notice>
                           {o.payment_status === "PAYMENT_REVIEW"
                             ? "Số tiền chuyển cần đối soát. Hãy liên hệ bếp, không chuyển thêm."
-                            : `Giữ nguyên nội dung ${o.transfer_content} và chuyển đúng số tiền hiển thị. Trạng thái tự cập nhật khi SePay khớp tiền vào với đơn này.`}
+                            : `Giữ nguyên nội dung ${o.transfer_content} và chuyển đúng số tiền hiển thị. Bếp sẽ tự động nhận đơn khi SePay xác nhận đủ tiền.`}
                         </Notice>
                         {Number(o.received_amount) > 0 && (
                           <p className="muted">
@@ -3229,7 +3229,10 @@ function OrderDetail({ id }: { id: string }) {
                 )}
               </>
             )}
-            {o.status === "PAID" && (
+            {(o.status === "PAID" ||
+              (chef &&
+                o.status === "ACCEPTED" &&
+                Boolean(o.auto_accepted))) && (
               <>
                 {!chef && (
                   <Notice>Đã thanh toán. Đang chờ bếp nhận đơn.</Notice>
@@ -3570,7 +3573,7 @@ function Information({ privacy }: { privacy: boolean }) {
             <p>
               Chọn địa chỉ, thêm món từ một bếp vào giỏ, tạo đơn rồi chuyển
               khoản đúng số tiền và nội dung được hiển thị. Bếp đã bật SePay sẽ
-              tự động xác nhận thanh toán khi nhận đủ tiền.
+              tự động nhận đơn khi SePay xác nhận đủ tiền.
             </p>
             <h2>Hủy đơn và hoàn tiền</h2>
             <p>

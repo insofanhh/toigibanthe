@@ -688,7 +688,7 @@ async function dispatch(req: Request) {
           action,
         ]),
         events: await rows(
-          "SELECT status,note,created_at FROM order_events WHERE order_id=? ORDER BY created_at",
+          "SELECT status,note,created_at FROM order_events WHERE order_id=? ORDER BY created_at, CASE status WHEN 'PLACED' THEN 0 WHEN 'PAID' THEN 1 WHEN 'ACCEPTED' THEN 2 ELSE 3 END",
           [action],
         ),
         review:

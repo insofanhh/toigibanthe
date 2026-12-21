@@ -2269,12 +2269,9 @@ hr {
 .order-tracking .order-progress > div {
   min-width: 40px;
 }
-.order-tracking .order-progress > div:before {
-  top: 18px;
-  z-index: 0;
-}
 .progress-step {
   display: flex;
+  padding-block: 0;
   align-items: center;
   flex-direction: column;
   width: 100%;
@@ -2285,8 +2282,8 @@ hr {
   border-radius: 8px;
 }
 .order-tracking .progress-step span {
-  width: 29px;
-  height: 29px;
+  width: var(--step-size);
+  height: var(--step-size);
   border-color: white;
 }
 .order-tracking .progress-step small {
@@ -3058,6 +3055,7 @@ hr {
   margin-left: auto;
 }
 .order-progress {
+  --step-size: 29px;
   display: flex;
   margin: 28px 0 32px;
   justify-content: space-between;
@@ -3071,22 +3069,25 @@ hr {
   position: relative;
   color: #b0b8a9;
 }
-.order-progress > div:before {
-  content: "";
+.order-progress > div:not(:first-child)::before,
+.order-progress .progress-line {
   position: absolute;
-  top: 14px;
-  right: 50%;
-  width: 100%;
-  height: 1px;
-  background: var(--line);
-  z-index: -1;
+  top: calc(var(--step-size) / 2 - 1px);
+  right: calc(50% + var(--step-size) / 2);
+  width: calc(100% - var(--step-size));
+  height: 2px;
+  border-radius: 2px;
+  pointer-events: none;
 }
-.order-progress > div:first-child:before {
-  display: none;
+.order-progress > div:not(:first-child)::before {
+  content: "";
+  background: var(--line);
+}
+.order-progress .progress-line {
+  background: var(--green);
+  transform-origin: left center;
 }
 .order-progress span {
-  height: 29px;
-  width: 29px;
   border-radius: 50%;
   background: #eef1e9;
   color: #9ba592;
@@ -3106,9 +3107,6 @@ hr {
 .order-progress .done span {
   background: var(--green);
   color: white;
-}
-.order-progress .done:before {
-  background: #bdcfb8;
 }
 .spread {
   display: flex;
@@ -5672,12 +5670,7 @@ hr {
     line-height: 1.7;
   }
   .order-progress span {
-    width: 25px;
-    height: 25px;
     font-size: 9px;
-  }
-  .order-progress > div:before {
-    top: 12px;
   }
   .spread {
     flex-wrap: wrap;
