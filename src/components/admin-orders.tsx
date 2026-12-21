@@ -1,4 +1,5 @@
 "use client";
+import { AppDateInput } from "./app-date-input";
 import { AppSelect } from "./app-select";
 import { AnimatedValue } from "./animated-value";
 import { useEffect, useState } from "react";
@@ -1012,7 +1013,7 @@ export function AdminOrders({
         }}
       >
         <Field label="Từ ngày">
-          <input
+          <AppDateInput
             type="date"
             name="from"
             defaultValue={q.get("from") || shiftDate(today, -29)}
@@ -1020,7 +1021,7 @@ export function AdminOrders({
           />
         </Field>
         <Field label="Đến ngày">
-          <input
+          <AppDateInput
             type="date"
             name="to"
             defaultValue={q.get("to") || today}

@@ -1,4 +1,5 @@
 "use client";
+import { AppDateInput } from "./app-date-input";
 import { AppSelect } from "./app-select";
 import { useEffect, useState } from "react";
 import { Clock, Eye, Megaphone, Save, Smartphone } from "lucide-react";
@@ -342,7 +343,7 @@ export function AdminHomePopups() {
               </div>
               <div className="form-row">
                 <Field label="Bắt đầu (không bắt buộc)">
-                  <input
+                  <AppDateInput
                     type="datetime-local"
                     value={localTime(draft.promotion.startsAt)}
                     onChange={(e) =>
@@ -359,7 +360,7 @@ export function AdminHomePopups() {
                   />
                 </Field>
                 <Field label="Kết thúc (không bắt buộc)">
-                  <input
+                  <AppDateInput
                     type="datetime-local"
                     value={localTime(draft.promotion.endsAt)}
                     onChange={(e) =>

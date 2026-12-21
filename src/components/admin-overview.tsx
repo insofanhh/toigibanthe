@@ -1,4 +1,5 @@
 "use client";
+import { AppDateInput } from "./app-date-input";
 import { AppSelect } from "./app-select";
 import { AnimatedValue } from "./animated-value";
 import {
@@ -1048,7 +1049,7 @@ export function AdminOverview({
         }}
       >
         <Field label="Từ ngày">
-          <input
+          <AppDateInput
             type="date"
             max={today}
             required
@@ -1057,7 +1058,7 @@ export function AdminOverview({
           />
         </Field>
         <Field label="Đến ngày">
-          <input
+          <AppDateInput
             type="date"
             max={today}
             min={draft.from}
@@ -2348,7 +2349,7 @@ export function AdminOverview({
                       </div>
                       <div className="form-row">
                         <Field label="Bắt đầu">
-                          <input
+                          <AppDateInput
                             name="from"
                             type="date"
                             required
@@ -2356,7 +2357,7 @@ export function AdminOverview({
                           />
                         </Field>
                         <Field label="Kết thúc">
-                          <input
+                          <AppDateInput
                             name="to"
                             type="date"
                             required
@@ -2389,7 +2390,7 @@ export function AdminOverview({
                           />
                         </Field>
                         <Field label="Ngày chi">
-                          <input
+                          <AppDateInput
                             name="date"
                             type="date"
                             required

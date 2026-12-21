@@ -1,4 +1,5 @@
 "use client";
+import { AppDateInput } from "./app-date-input";
 import { AppSelect } from "./app-select";
 import { AnimatedValue } from "./animated-value";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -1315,7 +1316,7 @@ export function AdminChefs({
         }}
       >
         <Field label="Từ ngày">
-          <input
+          <AppDateInput
             name="from"
             type="date"
             required
@@ -1324,7 +1325,7 @@ export function AdminChefs({
           />
         </Field>
         <Field label="Đến ngày">
-          <input
+          <AppDateInput
             name="to"
             type="date"
             required

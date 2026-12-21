@@ -65,7 +65,7 @@
   font-weight: 400;
 }
 .admin-meal-setting-row input,
-.admin-meal-setting-row :is(select, .ui-select) {
+.admin-meal-setting-row :is(select, .ui-select, .ui-date-input) {
   min-width: 0;
   width: 100%;
   border: 1px solid var(--line);
@@ -392,7 +392,7 @@
     grid-column: 1/-1;
   }
   .admin-meal-setting-row input,
-  .admin-meal-setting-row :is(select, .ui-select) {
+  .admin-meal-setting-row :is(select, .ui-select, .ui-date-input) {
     font-size: 16px;
   }
   .home-popup-content {
@@ -445,14 +445,14 @@ body {
 }
 button,
 input,
-:is(select, .ui-select),
+:is(select, .ui-select, .ui-date-input),
 textarea {
   font: inherit;
 }
 button,
 a,
 input,
-:is(select, .ui-select),
+:is(select, .ui-select, .ui-date-input),
 textarea {
   -webkit-tap-highlight-color: transparent;
 }
@@ -461,7 +461,7 @@ a,
 summary,
 label,
 input,
-:is(select, .ui-select),
+:is(select, .ui-select, .ui-date-input),
 textarea {
   touch-action: manipulation;
 }
@@ -486,7 +486,7 @@ a:focus-visible {
 }
 input:focus,
 textarea:focus,
-:is(select, .ui-select):focus {
+:is(select, .ui-select, .ui-date-input):focus {
   outline: 0;
   border-color: var(--green);
   box-shadow: 0 0 0 3px #206b5010;
@@ -531,7 +531,7 @@ button {
   background: none;
 }
 input,
-:is(select, .ui-select),
+:is(select, .ui-select, .ui-date-input),
 textarea {
   border: 1px solid var(--line);
   border-radius: 9px;
@@ -549,7 +549,7 @@ textarea::placeholder {
   color: #9ba29b;
   font-weight: 300;
 }
-:is(select, .ui-select) {
+:is(select, .ui-select, .ui-date-input) {
   min-height: 45px;
 }
 hr {
@@ -1726,7 +1726,7 @@ hr {
   color: var(--muted);
   font-size: 11px;
 }
-.filter-row :is(select, .ui-select) {
+.filter-row :is(select, .ui-select, .ui-date-input) {
   width: 190px;
   font-size: 12px;
 }
@@ -1840,7 +1840,7 @@ hr {
 }
 .field input,
 .field textarea,
-.field :is(select, .ui-select) {
+.field :is(select, .ui-select, .ui-date-input) {
   font-size: 12px;
 }
 .file-picker {
@@ -2417,7 +2417,7 @@ hr {
   font-size: 12px;
   color: var(--muted);
 }
-.chef-reviews-heading :is(select, .ui-select) {
+.chef-reviews-heading :is(select, .ui-select, .ui-date-input) {
   width: auto;
   padding: 8px 10px;
   font-size: 12px;
@@ -4363,8 +4363,8 @@ hr {
   min-width: 0;
 }
 .analytics-filters input,
-.analytics-filters :is(select, .ui-select),
-.analytics-block :is(select, .ui-select) {
+.analytics-filters :is(select, .ui-select, .ui-date-input),
+.analytics-block :is(select, .ui-select, .ui-date-input) {
   font-size: 13px;
   min-width: 0;
   max-width: 100%;
@@ -4416,7 +4416,7 @@ hr {
   gap: 4px;
   font-size: 12px;
 }
-.analytics-block-heading :is(select, .ui-select) {
+.analytics-block-heading :is(select, .ui-select, .ui-date-input) {
   width: auto;
   max-width: 260px;
   padding: 7px 10px;
@@ -4959,7 +4959,7 @@ hr {
   .analytics-inline-controls {
     width: 100%;
   }
-  .analytics-inline-controls :is(select, .ui-select) {
+  .analytics-inline-controls :is(select, .ui-select, .ui-date-input) {
     width: 100%;
     max-width: 100%;
   }
@@ -5504,7 +5504,7 @@ hr {
     font-size: 9px;
     flex-wrap: wrap;
   }
-  .filter-row :is(select, .ui-select) {
+  .filter-row :is(select, .ui-select, .ui-date-input) {
     flex: 1;
     width: auto;
     min-width: 125px;
@@ -5607,7 +5607,7 @@ hr {
   }
   .field input,
   .field textarea,
-  .field :is(select, .ui-select) {
+  .field :is(select, .ui-select, .ui-date-input) {
     font-size: 12px;
     min-height: 45px;
   }
@@ -6018,7 +6018,7 @@ hr {
   }
   .field input,
   .field textarea,
-  .field :is(select, .ui-select) {
+  .field :is(select, .ui-select, .ui-date-input) {
     font-size: 14px;
   }
   .button {
@@ -6231,7 +6231,7 @@ hr {
   margin: 0;
   flex: 1 1 180px;
 }
-.users-list-filters :is(select, .ui-select) {
+.users-list-filters :is(select, .ui-select, .ui-date-input) {
   width: 100%;
   max-width: none;
 }
@@ -7127,16 +7127,19 @@ hr {
 .ui-select > .ui-select-native {
   display: none !important;
 }
-.ui-select:focus-within {
+.ui-select:focus-within,
+.ui-date-input:focus-within {
   border-color: var(--green);
   box-shadow: 0 0 0 3px #206b5014;
 }
 .ui-select:has(> .ui-select-native:disabled),
-.ui-select[data-disabled="true"] {
+.ui-select[data-disabled="true"],
+.ui-date-input:has(> .ui-date-native:disabled) {
   background: #f5f6f3;
   color: var(--muted);
 }
-.ui-select-trigger {
+.ui-select-trigger,
+.ui-date-trigger {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -7149,7 +7152,8 @@ hr {
   color: var(--text);
   cursor: pointer;
 }
-.ui-select-trigger > span {
+.ui-select-trigger > span,
+.ui-date-trigger > span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -7162,7 +7166,8 @@ hr {
   transform: rotate(180deg);
   color: var(--green);
 }
-.ui-select-trigger:focus-visible {
+.ui-select-trigger:focus-visible,
+.ui-date-trigger:focus-visible {
   outline: none;
 }
 .ui-select-dialog {
@@ -7284,6 +7289,158 @@ hr {
   from { opacity: 0; transform: translateY(6px); }
   to { opacity: 1; transform: translateY(0); }
 }
+.ui-date-input {
+  display: inline-flex;
+  align-items: stretch;
+  position: relative;
+  min-width: 0;
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+.ui-date-input > .ui-date-native {
+  display: none !important;
+}
+.ui-date-trigger > svg {
+  color: var(--green);
+}
+.ui-date-trigger [data-placeholder="true"] {
+  color: var(--muted);
+  font-weight: 300;
+}
+.ui-date-trigger[aria-readonly="true"] {
+  cursor: default;
+}
+.ui-date-content {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 14px;
+  min-height: 0;
+}
+.ui-date-month-heading {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) minmax(0, 1fr) 32px;
+  gap: 6px;
+  align-items: center;
+  margin-bottom: 12px;
+}
+.ui-date-month-heading .ui-select {
+  min-height: 38px;
+  padding: 7px 9px;
+  font-size: 13px;
+}
+.ui-date-month-heading .ui-select-trigger {
+  gap: 4px;
+}
+.ui-date-nav {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 36px;
+  border-radius: 8px;
+  color: var(--green);
+  background: var(--mint);
+}
+.ui-date-weekdays,
+.ui-date-grid > [role="row"] {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 3px;
+}
+.ui-date-weekdays {
+  margin-bottom: 5px;
+  text-align: center;
+  font-size: 11px;
+  line-height: 28px;
+  color: var(--muted);
+}
+.ui-date-grid > [role="row"] + [role="row"] {
+  margin-top: 3px;
+}
+.ui-date-grid [role="gridcell"] {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  min-height: 36px;
+  border-radius: 9px;
+  padding: 4px;
+  font-size: 13px;
+  font-weight: 400;
+}
+.ui-date-grid [data-outside="true"] {
+  color: #99a29b;
+}
+.ui-date-grid [aria-current="date"] {
+  box-shadow: inset 0 0 0 1px #bad3c4;
+  color: var(--green);
+}
+.ui-date-grid [aria-selected="true"] {
+  background: var(--green);
+  color: white;
+}
+.ui-date-grid [role="gridcell"]:disabled {
+  opacity: 0.3;
+}
+@media (hover: hover) {
+  .ui-date-grid [role="gridcell"]:not(:disabled):not([aria-selected="true"]):hover {
+    background: var(--mint);
+    color: var(--green);
+  }
+}
+.ui-date-manual {
+  margin-top: 14px;
+}
+.ui-date-manual > label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.ui-date-manual > input {
+  min-height: 42px;
+  padding: 9px 12px;
+  font-size: 16px;
+}
+.ui-date-time {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 72px auto 72px;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+.ui-date-time > span:first-child {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.ui-date-time .ui-select {
+  min-height: 40px;
+  padding: 8px 10px;
+}
+.ui-date-error {
+  margin: 12px 0 0;
+  color: #ad503c;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.ui-date-footer {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 16px;
+  flex-shrink: 0;
+  padding: 12px 14px;
+  border-top: 1px solid var(--line);
+}
+.ui-date-footer .button {
+  min-height: 40px;
+  padding: 9px 14px;
+  font-size: 13px;
+}
+.ui-date-footer .text-button {
+  min-height: 40px;
+  font-size: 12px;
+}
 @media (max-width: 600px) {
   .ui-select-dialog {
     inset: auto 0 0 !important;
@@ -7309,6 +7466,10 @@ hr {
   .ui-select-option {
     min-height: 48px;
   }
+  .ui-date-grid [role="gridcell"] {
+    min-height: 40px;
+    font-size: 14px;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .ui-select-dialog[open] { animation: none; }
@@ -7320,7 +7481,7 @@ hr {
     ):not([type="file"]):not([type="button"]):not([type="submit"]):not(
       [type="reset"]
     ):not([type="image"]),
-  :is(select, .ui-select),
+  :is(select, .ui-select, .ui-date-input),
   textarea,
   [contenteditable="true"] {
     font-size: 16px !important;

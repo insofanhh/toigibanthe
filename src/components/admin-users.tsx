@@ -1,4 +1,5 @@
 "use client";
+import { AppDateInput } from "./app-date-input";
 import { AppSelect } from "./app-select";
 import { AnimatedValue } from "./animated-value";
 import { UserAvatar } from "./user-avatar";
@@ -990,7 +991,7 @@ export function AdminUsers() {
         }}
       >
         <Field label="Từ ngày">
-          <input
+          <AppDateInput
             name="from"
             type="date"
             max={today}
@@ -999,7 +1000,7 @@ export function AdminUsers() {
           />
         </Field>
         <Field label="Đến ngày">
-          <input
+          <AppDateInput
             name="to"
             type="date"
             max={today}

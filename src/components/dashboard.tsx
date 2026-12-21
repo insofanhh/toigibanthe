@@ -1,4 +1,5 @@
 "use client";
+import { AppDateInput } from "./app-date-input";
 import { AppSelect } from "./app-select";
 import {
   ChefMealPublication,
@@ -1638,10 +1639,10 @@ export function AdminDashboard() {
                     </Field>
                     <div className="form-row">
                       <Field label="Bắt đầu">
-                        <input name="start" type="datetime-local" required />
+                        <AppDateInput name="start" type="datetime-local" required />
                       </Field>
                       <Field label="Kết thúc">
-                        <input name="end" type="datetime-local" required />
+                        <AppDateInput name="end" type="datetime-local" required />
                       </Field>
                     </div>
                     <Button type="submit">Tạo & bật sự kiện</Button>
@@ -1971,7 +1972,7 @@ function VoucherForm({ chefs, onSave }: { chefs: any[]; onSave: () => void }) {
           <input name="uses" type="number" min="1" defaultValue="100" />
         </Field>
         <Field label="Hết hạn">
-          <input name="expires" type="datetime-local" required />
+          <AppDateInput name="expires" type="datetime-local" required />
         </Field>
       </div>
       <Notice>
