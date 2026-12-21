@@ -3087,6 +3087,22 @@ hr {
   background: var(--green);
   transform-origin: left center;
 }
+.order-progress .progress-line.is-current {
+  animation: order-progress-flow 1.8s ease-in-out infinite;
+}
+@keyframes order-progress-flow {
+  0% {
+    transform: scaleX(0);
+  }
+  70%, 100% {
+    transform: scaleX(1);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .order-progress .progress-line.is-current {
+    animation: none;
+  }
+}
 .order-progress span {
   border-radius: 50%;
   background: #eef1e9;

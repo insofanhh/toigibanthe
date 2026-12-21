@@ -79,14 +79,15 @@ export function OrderProgress({
     for (let i = from + 1; i <= at; i++) {
       const step = track.current.children[i];
       const delay = (i - from - 1) * duration;
-      step
-        .querySelector(".progress-line")
-        ?.animate?.([{ transform: "scaleX(0)" }, { transform: "scaleX(1)" }], {
-          duration,
-          delay,
-          easing: "ease-in-out",
-          fill: "backwards",
-        });
+      if (i < at)
+        step
+          .querySelector(".progress-line")
+          ?.animate?.([{ transform: "scaleX(0)" }, { transform: "scaleX(1)" }], {
+            duration,
+            delay,
+            easing: "ease-in-out",
+            fill: "backwards",
+          });
       step
         .querySelector(".progress-step span")
         ?.animate?.(
@@ -115,7 +116,10 @@ export function OrderProgress({
           return (
             <div key={s} className={done ? "done" : ""}>
               {i > 0 && done && (
-                <i className="progress-line" aria-hidden="true" />
+                <i
+                  className={`progress-line ${s === status ? "is-current" : ""}`}
+                  aria-hidden="true"
+                />
               )}
               <button
                 type="button"
