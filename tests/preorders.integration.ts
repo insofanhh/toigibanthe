@@ -503,14 +503,29 @@ try {
     enabled: true,
   });
   let rolled = await feed(location, { chefId }, midnight);
-  assert.equal(rolled.dishes.length, 1);
-  assert.equal(rolled.dishes[0].mode, "WAITING");
-  const opening = rolled.dishes[0].opensAt!;
-  rolled = await feed(
-    location,
-    { chefId },
-    new Date(Date.parse(opening) + 1000),
+  assert.equal(
+    rolled.dishes.length,
+    0,
+    "published meals stay hidden before opening after rollover",
   );
+  assert.equal(rolled.chefs.length, 0);
+  assert.ok(
+    rolled.meals.every((m) => m.disabled),
+    "meal categories do not advertise unopened meals",
+  );
+  const opening = lunch.opensAt!;
+  assert.equal(
+    (
+      await feed(
+        location,
+        { chefId, limit: 1 },
+        new Date(Date.parse(opening) - 1),
+      )
+    ).dishes.length,
+    0,
+    "hidden up to the exact opening boundary",
+  );
+  rolled = await feed(location, { chefId }, new Date(opening));
   assert.equal(rolled.dishes.length, 1);
   assert.equal(rolled.dishes[0].mode, "REGULAR");
   assert.equal(
@@ -648,6 +663,31 @@ try {
     nowCatalog.dishes.find((d) => d.id === product2),
     "today is visible regardless of slot availability",
   );
+  await exec("UPDATE preorder_meals SET opens_at=? WHERE id=?", [
+    sqlDate(new Date(Date.now() + 3600000)),
+    todayScheduleId,
+  ]);
+  assert.equal(
+    (await feed(location, { chefId, day: "today" })).dishes.length,
+    0,
+    "publishing a meal does not expose it before its opening",
+  );
+  const beforeOpening = await feed(location, { chefId });
+  const tomorrowChoice = beforeOpening.dishes.find((d) => d.id === product2)!;
+  assert.ok(
+    tomorrowChoice,
+    "tomorrow's preorder remains visible when today's meal is not open",
+  );
+  assert.ok(tomorrowChoice.options!.every((o) => o.mode === "PREORDER"));
+  assert.ok(
+    beforeOpening.dishes.every((d) =>
+      d.options!.every((o) => o.mode !== "WAITING"),
+    ),
+  );
+  await exec("UPDATE preorder_meals SET opens_at=? WHERE id=?", [
+    sqlDate(new Date(Date.now() - 3600000)),
+    todayScheduleId,
+  ]);
   const normalInput = {
     ...base,
     items: [{ menuId: todayMenu.id, quantity: 1 }],

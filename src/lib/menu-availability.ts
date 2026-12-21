@@ -18,7 +18,7 @@ export function catalogScope(
 ) {
   const today = serviceDate(now);
   const current = `((k.service_date=? OR (k.service_date=? AND ms.day_offset=1))
-    AND ((sm.id IS NULL AND k.is_open=TRUE) OR sm.state='published'))`;
+    AND ((sm.id IS NULL AND k.is_open=TRUE) OR (sm.state='published' AND sm.opens_at<=clock.now_at)))`;
   const future = `(k.service_date=? AND sm.state='published' AND sm.preorder_enabled=TRUE AND ?=TRUE)`;
   const values: unknown[] = [];
   if (day !== "tomorrow") values.push(today, shiftServiceDate(today, -1));

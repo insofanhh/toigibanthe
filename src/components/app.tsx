@@ -783,8 +783,16 @@ export function DishCard({
     router = useRouter(),
     [liked, setLiked] = useState(dish.liked),
     [busy, setBusy] = useState(false);
-  const availability = catalogLabel(dish.options || []);
+  const liveOptions = dish.options?.flatMap((option) => {
+    const mode = menuOptionMode(option, new Date(serverNow()));
+    return mode === "REGULAR" || mode === "PREORDER"
+      ? [{ ...option, mode }]
+      : [];
+  });
+  const availability = catalogLabel(liveOptions || []);
   useEffect(() => setLiked(dish.liked), [dish.liked]);
+  if (dish.options && !liveOptions?.length) return null;
+  if (!dish.options && dish.mode === "WAITING") return null;
   async function like() {
     if (!user) {
       toast("Đăng nhập để lưu món yêu thích.");
@@ -826,7 +834,9 @@ export function DishCard({
         )}
         {availability.preorder && (
           <span className="dish-preorder-badge">
-            {availability.regular ? "Có nhận đặt trước" : "Đặt trước · Ngày mai"}
+            {availability.regular
+              ? "Có nhận đặt trước"
+              : "Đặt trước · Ngày mai"}
           </span>
         )}
         <button
@@ -876,9 +886,6 @@ export function DishCard({
             )}
           </span>
         </div>
-        {dish.options && !availability.regular && !availability.preorder && (
-          <span className="status">{availability.label}</span>
-        )}
         <div className="dish-bottom">
           <div>
             <strong>

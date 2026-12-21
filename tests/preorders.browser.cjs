@@ -99,6 +99,21 @@ const legacy = {
   price: 27000,
 };
 dish.options = [legacy, ...options];
+const waitingOption = {
+  ...options[0],
+  menuId: "menu-waiting",
+  serviceDate: today,
+  opensAt: new Date(Date.now() + 3600000).toISOString(),
+  cutoffAt: new Date(Date.now() + 7200000).toISOString(),
+  mode: "WAITING",
+};
+const waitingDish = {
+  ...dish,
+  ...waitingOption,
+  id: "dish-waiting",
+  name: "Món chưa mở bán",
+  options: [waitingOption],
+};
 const newTomorrow = new Date(tomorrow);
 newTomorrow.setUTCDate(newTomorrow.getUTCDate() + 1);
 const newDate = new Intl.DateTimeFormat("en-CA", {
@@ -253,6 +268,7 @@ const user = {
                         : o.mode,
                   })),
                 },
+                waitingDish,
               ],
           chefs: [],
           meals,
@@ -355,6 +371,15 @@ const user = {
       2,
       "one card per distinct product per section, not one per meal",
     ); // Near + recommended sections.
+    assert.equal(
+      await page.getByText("Món chưa mở bán", { exact: true }).count(),
+      0,
+      "cached waiting menus never render as cards",
+    );
+    assert.equal(
+      await page.getByText("Chưa mở bán", { exact: true }).count(),
+      0,
+    );
     assert.equal(
       await page.locator(".day-selector").count(),
       0,
