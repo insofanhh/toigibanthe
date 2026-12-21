@@ -32,6 +32,28 @@ async function choose(page, parent, name, option) {
   await list.getByRole("option", { name: option, exact: true }).click();
   await list.waitFor({ state: "detached" });
 }
+async function assertPageScrollReleased(page, action) {
+  const state = await page.evaluate(() => ({
+    position: document.body.style.position,
+    top: document.body.style.top,
+    scrollHeight: document.documentElement.scrollHeight,
+    viewportHeight: innerHeight,
+  }));
+  assert.notEqual(
+    state.position,
+    "fixed",
+    `${action}: body must not remain fixed (${JSON.stringify(state)})`,
+  );
+  if (state.scrollHeight > state.viewportHeight + 20) {
+    await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+    await page.mouse.move(100, 200);
+    await page.mouse.wheel(0, 240);
+    await page.waitForFunction(() => window.scrollY > 0, undefined, {
+      timeout: 3000,
+    });
+    await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+  }
+}
 (async () => {
   const browser = await chromium.launch({
     channel: process.env.BROWSER_CHANNEL || "msedge",
@@ -122,6 +144,14 @@ async function choose(page, parent, name, option) {
       await from.click();
       let picker = page.getByRole("dialog", { name: "Từ ngày", exact: true });
       await picker.waitFor();
+      await picker
+        .getByRole("button", { name: "Đóng lịch", exact: true })
+        .click();
+      await picker.waitFor({ state: "detached" });
+      await assertPageScrollReleased(page, "close calendar at page top");
+      await from.click();
+      picker = page.getByRole("dialog", { name: "Từ ngày", exact: true });
+      await picker.waitFor();
       await choose(page, picker, "Năm", "2024");
       await choose(page, picker, "Tháng", "Tháng 2");
       await picker
@@ -138,6 +168,10 @@ async function choose(page, parent, name, option) {
         .getByRole("button", { name: "Áp dụng", exact: true })
         .click();
       await picker.waitFor({ state: "detached" });
+      await assertPageScrollReleased(
+        page,
+        "apply calendar after nested month/year pickers",
+      );
       assert.equal(await from.innerText(), "29/02/2024");
       const form = page.locator("form").filter({ has: from });
       assert.equal(
@@ -168,6 +202,11 @@ async function choose(page, parent, name, option) {
       await picker
         .getByRole("button", { name: "Đóng lịch", exact: true })
         .click();
+      await picker.waitFor({ state: "detached" });
+      await assertPageScrollReleased(
+        page,
+        "close calendar after keyboard changes",
+      );
       await form.getByRole("button", { name: "Áp dụng", exact: true }).click();
       await page.waitForURL(
         (url) => url.searchParams.get("ufrom") === "2024-02-29",
@@ -229,6 +268,8 @@ async function choose(page, parent, name, option) {
         name: "Bắt đầu (không bắt buộc)",
         exact: true,
       });
+      await starts.scrollIntoViewIfNeeded();
+      const scrollBeforeDateTime = await page.evaluate(() => window.scrollY);
       await starts.click();
       picker = page.getByRole("dialog", {
         name: "Bắt đầu (không bắt buộc)",
@@ -246,6 +287,16 @@ async function choose(page, parent, name, option) {
         .getByRole("button", { name: "Áp dụng", exact: true })
         .click();
       await picker.waitFor({ state: "detached" });
+      assert.ok(
+        Math.abs(
+          (await page.evaluate(() => window.scrollY)) - scrollBeforeDateTime,
+        ) <= 2,
+        "nested hour/minute selectors preserve the scrolled page position",
+      );
+      await assertPageScrollReleased(
+        page,
+        "apply datetime after nested hour/minute pickers",
+      );
       assert.equal(await starts.innerText(), "29/02/2028 · 09:35");
       await page
         .getByRole("button", { name: "Lưu cài đặt popup", exact: true })
@@ -263,6 +314,7 @@ async function choose(page, parent, name, option) {
         .getByRole("button", { name: "Xóa ngày", exact: true })
         .click();
       await picker.waitFor({ state: "detached" });
+      await assertPageScrollReleased(page, "clear date");
       assert.equal(await starts.innerText(), "dd/mm/yyyy · hh:mm");
       await Promise.all([
         page.waitForResponse(
@@ -275,6 +327,17 @@ async function choose(page, parent, name, option) {
           .click(),
       ]);
       assert.equal(popupPayload.promotion.startsAt, null);
+      // Repeated open/Escape must not leak a lock.
+      for (let i = 0; i < 3; i++) {
+        await starts.click();
+        picker = page.getByRole("dialog", {
+          name: "Bắt đầu (không bắt buộc)",
+          exact: true,
+        });
+        await picker.getByRole("gridcell", { selected: true }).press("Escape");
+        await picker.waitFor({ state: "detached" });
+        await assertPageScrollReleased(page, "repeated Escape " + i);
+      }
       assert.deepEqual(errors, []);
       await context.close();
     }

@@ -13,6 +13,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { Check, ChevronDown, Search, X } from "lucide-react";
+import { lockPageScroll } from "@/lib/page-scroll-lock";
 
 type Option = {
   value: string;
@@ -184,12 +185,6 @@ export function AppSelect({
     if (!open || !dialog.current || !trigger.current) return;
     const element = dialog.current;
     const button = trigger.current;
-    const scrollY = window.scrollY;
-    const previous = {
-      position: document.body.style.position,
-      top: document.body.style.top,
-      width: document.body.style.width,
-    };
     const position = () => {
       const r = button.getBoundingClientRect();
       const viewport = window.visualViewport;
@@ -223,9 +218,7 @@ export function AppSelect({
       });
     };
     position();
-    document.body.style.position = "fixed";
-    document.body.style.top = `-${scrollY}px`;
-    document.body.style.width = "100%";
+    const unlockScroll = lockPageScroll();
     element.showModal();
     // Prevent the mobile keyboard opening before a user taps the optional search.
     list.current?.focus({ preventScroll: true });
@@ -235,8 +228,7 @@ export function AppSelect({
       window.removeEventListener("resize", position);
       window.visualViewport?.removeEventListener("resize", position);
       element.close();
-      Object.assign(document.body.style, previous);
-      window.scrollTo({ top: scrollY, behavior: "instant" });
+      unlockScroll();
       if (button.isConnected) button.focus({ preventScroll: true });
     };
   }, [open]);
