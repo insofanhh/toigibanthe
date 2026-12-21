@@ -81,7 +81,7 @@ export function ChefMealPublication({
           {busy ? "Đang lưu…" : receiving ? "Tạm dừng" : "Đăng bữa"}
         </button>
       </div>
-      {!preorderAllowed && tomorrow && (
+      {!preorderAllowed && (
         <p className="muted small">Hệ thống đang tắt nhận đặt trước mới.</p>
       )}
       {error && <Notice error>{error}</Notice>}
@@ -165,15 +165,15 @@ export function AdminPreorderSettings() {
     >
       <h2>
         <CalendarDays size={18} />
-        Đặt trước cho ngày mai
+        Đặt trước theo bữa
       </h2>
       <label className="label-checkbox">
         <input type="checkbox" name="enabled" defaultChecked={data.enabled} />
-        Cho phép nhận đặt trước cho ngày mai
+        Cho phép đặt trước bữa chưa mở hôm nay và các bữa ngày mai
       </label>
       <p className="muted small">
-        Không chọn ngày khác. Giờ dưới đây áp dụng khi tạo lịch mới; lịch đã
-        đăng và đơn cũ giữ nguyên.
+        Đến giờ mở bán, khách mua ngay theo số suất còn lại. Thay đổi giờ chỉ áp
+        dụng cho lịch mới.
       </p>
       {data.openings.map((m: any) => (
         <div className="preorder-opening-row" key={m.mealId}>

@@ -339,18 +339,21 @@ export async function validateOrderMenu(
     Boolean(schedule.preorder_enabled) && settings.enabled,
     now,
   );
-  if (selection.expectedPreorder && mode !== "PREORDER")
-    throw new AppError(
-      "Ngày phục vụ đã chuyển sang hôm nay. Vui lòng chọn lại lịch trước khi đặt.",
-      409,
-    );
   if (schedule.state !== "published" || !mode || mode === "WAITING")
     throw new AppError("Bữa chưa mở bán, đã hết giờ hoặc đang tạm ngừng nhận.");
-  if (selection.expectedPreorder === false && mode === "PREORDER")
-    throw new AppError("Vui lòng xác nhận đây là đơn đặt trước cho ngày mai.");
-  // Once today's meal opens, use the normal checkout and stock rules.
-  // Delivery windows only apply to orders placed for tomorrow.
-  if (mode === "REGULAR") return null;
+  if (mode === "REGULAR") {
+    if (selection.expectedPreorder || selection.deliverySlotId)
+      throw new AppError(
+        "Bữa đã mở bán. Hãy xác nhận chuyển sang giao theo thời gian chuẩn bị.",
+        409,
+      );
+    return null;
+  }
+  if (selection.expectedPreorder === false)
+    throw new AppError(
+      "Bữa chưa mở bán. Hãy chọn đặt trước và khung giờ giao.",
+      409,
+    );
   if (!selection.deliverySlotId)
     throw new AppError("Chọn khung giờ giao trước khi đặt.");
   const [slot] = await rows<any>(

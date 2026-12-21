@@ -84,14 +84,18 @@ export async function chefOverview(user: Actor, date = serviceDate()) {
   );
   // Use the same clock as catalogScope and validateOrderMenu, including scheduled openings.
   const now = sqlDate();
+  const preorder = await preorderSettings();
   const sessions = await rows(
     `SELECT k.id,k.service_date,k.is_open manual_open,
+      EXISTS(SELECT 1 FROM preorder_meals sm JOIN daily_menu dm ON dm.session_id=sm.session_id AND dm.meal_id=sm.meal_id
+        JOIN products p ON p.id=dm.product_id WHERE sm.session_id=k.id AND sm.state='published' AND sm.preorder_enabled=TRUE AND ?=TRUE
+        AND sm.opens_at>? AND sm.cutoff_at>? AND dm.enabled=TRUE AND dm.stock>0 AND p.active=TRUE) accepting_preorders,
       EXISTS(SELECT 1 FROM preorder_meals sm WHERE sm.session_id=k.id AND sm.state='published'
         AND sm.opens_at<=? AND sm.cutoff_at>?) scheduled_open,
       (SELECT MIN(sm.opens_at) FROM preorder_meals sm WHERE sm.session_id=k.id
         AND sm.state='published' AND sm.opens_at>?) next_open
       FROM kitchen_sessions k WHERE k.chef_id=? AND k.service_date=?`,
-    [now, now, now, c.id, date],
+    [preorder.enabled, now, now, now, now, now, c.id, date],
   );
   const session = sessions[0];
   const menu = await rows(
@@ -363,6 +367,7 @@ export async function saveMenus(user: Actor, input: unknown) {
       )
     )[0];
     if (!p) throw new AppError("Món không hợp lệ.");
+    const settings = await preorderSettings(db);
     for (const item of [...data.meals].sort((a, b) =>
       a.mealId.localeCompare(b.mealId),
     )) {
@@ -407,6 +412,31 @@ export async function saveMenus(user: Actor, input: unknown) {
           db,
         )
       )[0];
+      // An open kitchen must not make an unpublished future meal available for immediate delivery.
+      if (!schedule && date === serviceDate()) {
+        const template = settings.openings.find(
+          (o) => o.mealId === item.mealId,
+        );
+        if (template) {
+          const opens = cutoffAt(date, template.time, template.dayOffset);
+          if (opens.getTime() > Date.now()) {
+            await exec(
+              "INSERT INTO preorder_meals (id,session_id,meal_id,state,preorder_enabled,opens_at,cutoff_at,cancel_before) VALUES (?,?,?,'draft',TRUE,?,?,?)",
+              [
+                randomUUID(),
+                k.id,
+                item.mealId,
+                sqlDate(opens),
+                sqlDate(deadline),
+                sqlDate(
+                  new Date(opens.getTime() - settings.cancelMinutes * 60000),
+                ),
+              ],
+              db,
+            );
+          }
+        }
+      }
       await exec(
         "INSERT INTO daily_menu VALUES (?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE stock=VALUES(stock),sale_price=VALUES(sale_price),campaign_id=VALUES(campaign_id),enabled=VALUES(enabled),cutoff_at=VALUES(cutoff_at)",
         [
@@ -436,7 +466,6 @@ export async function saveMenus(user: Actor, input: unknown) {
       );
       if (!bank.bank_bin || !bank.account_no || !bank.account_name)
         throw new AppError("Cấu hình ngân hàng trước khi nhận đặt trước.");
-      const settings = await preorderSettings(db);
       if (!settings.enabled)
         throw new AppError("Hệ thống đang tắt nhận đặt trước.");
       const meals = data.meals

@@ -502,13 +502,17 @@ export function ChefDashboard() {
       ? "Đang nhận theo lịch"
       : data.session?.is_open
         ? "Bếp hôm nay đang mở"
-        : nextOpening
-          ? "Mở theo lịch lúc " + deliveryTime(nextOpening)
-          : "Bếp hôm nay đang đóng";
+        : data.session?.accepting_preorders && nextOpening
+          ? "Đang nhận đặt trước · Mở bán lúc " + deliveryTime(nextOpening)
+          : nextOpening
+            ? "Mở theo lịch lúc " + deliveryTime(nextOpening)
+            : "Bếp hôm nay đang đóng";
   const kitchenHint =
-    data.session?.scheduled_open || nextOpening
-      ? "Đóng bếp sẽ tạm dừng các bữa đã đăng hôm nay. Đơn đã nhận vẫn được giữ."
-      : "Món có thể đặt khi bữa còn giờ nhận và còn suất.";
+    data.session?.accepting_preorders && !data.session?.is_open
+      ? "Tạm dừng từng bữa để ngừng nhận đặt trước. Đơn đã nhận vẫn được giữ."
+      : data.session?.scheduled_open || nextOpening
+        ? "Đóng bếp sẽ tạm dừng các bữa đã đăng hôm nay. Đơn đã nhận vẫn được giữ."
+        : "Món có thể đặt khi bữa còn giờ nhận và còn suất.";
   const displayedOrders =
     (orderFilter !== "all" ? activeOrders?.orders : orders?.orders) || [];
   const listLoading = orderFilter !== "all" ? activeLoading : ordersLoading;
@@ -840,7 +844,10 @@ export function ChefDashboard() {
                                     : m.scheduled_open &&
                                         parseUTC(m.scheduled_open).getTime() >
                                           serverNow()
-                                      ? "Mở lúc " +
+                                      ? (m.preorder_enabled &&
+                                        schedules?.settings.enabled
+                                          ? "Nhận đặt trước · Mở lúc "
+                                          : "Mở lúc ") +
                                         deliveryTime(m.scheduled_open)
                                       : "Đang nhận"}
                         </p>
@@ -1218,7 +1225,9 @@ function MenuForm({
         <legend>Bữa (có thể chọn nhiều)</legend>
         <p className="muted small">
           Mỗi bữa có số suất và lịch giao riêng. Bữa không chọn vẫn giữ nguyên
-          nếu đã có trong thực đơn.
+          nếu đã có trong thực đơn.{" "}
+          {data.date === serverDate &&
+            "Với bữa chưa mở hôm nay, bấm Đăng bữa sau khi lưu để nhận đặt trước."}
         </p>
         {data.meals.map((m: any) => {
           const checked = selected.includes(m.id),

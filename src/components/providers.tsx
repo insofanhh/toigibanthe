@@ -1,7 +1,7 @@
 "use client";
 import { useServiceClock } from "./service-clock";
 import type { DeliverySlot } from "@/lib/preorder-domain";
-import { nextServiceDate } from "@/lib/preorder-domain";
+import { scheduleMode, deliverySlotAvailable } from "@/lib/preorder-domain";
 import { parseUTC } from "@/lib/domain";
 import { regularDish } from "@/lib/menu-availability";
 import {
@@ -474,14 +474,27 @@ export function Providers({ children }: { children: ReactNode }) {
       toast("Món chưa mở bán hoặc đã hết giờ nhận.");
       return;
     }
-    if (
-      dish.mode === "PREORDER" &&
-      dish.serviceDate !== nextServiceDate(new Date(clock.now()))
-    ) {
-      toast(
-        "Ngày phục vụ đã chuyển sang hôm nay. Vui lòng chọn lại lịch giao.",
-      );
-      return;
+    if (dish.mode === "PREORDER") {
+      const now = new Date(clock.now());
+      if (
+        !dish.serviceDate ||
+        !dish.opensAt ||
+        scheduleMode(
+          dish.serviceDate,
+          dish.opensAt,
+          dish.cutoffAt,
+          true,
+          now,
+        ) !== "PREORDER"
+      ) {
+        toast("Lịch đặt trước đã thay đổi. Vui lòng chọn lại món.");
+        return;
+      }
+      const slot = dish.slots?.find((s) => s.id === dish.deliverySlotId);
+      if (!slot || !deliverySlotAvailable(slot, now.getTime())) {
+        toast("Chọn khung giờ giao còn nhận trước khi thêm món.");
+        return;
+      }
     }
     if (dish.mode !== "PREORDER") {
       const current = regularDish(dish, new Date(clock.now()));
@@ -490,10 +503,6 @@ export function Providers({ children }: { children: ReactNode }) {
         return;
       }
       dish = current;
-    }
-    if (dish.mode === "PREORDER" && !dish.deliverySlotId) {
-      toast("Chọn khung giờ giao trước khi thêm món.");
-      return;
     }
     const existing = cart.find(
       (line) =>

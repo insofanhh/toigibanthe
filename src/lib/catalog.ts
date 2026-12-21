@@ -250,10 +250,10 @@ export async function feed(
   const categoryScope = catalogScope(day, at, settings.enabled);
   const mealAvailability = await rows<{
     meal_id: MealId;
-    service_date: string;
+    is_preorder: number;
   }>(
     `WITH clock AS (SELECT CAST(? AS DATETIME(3)) now_at)
-    SELECT DISTINCT m.meal_id,k.service_date FROM clock CROSS JOIN daily_menu m JOIN kitchen_sessions k ON k.id=m.session_id
+    SELECT DISTINCT m.meal_id,(sm.opens_at>clock.now_at) is_preorder FROM clock CROSS JOIN daily_menu m JOIN kitchen_sessions k ON k.id=m.session_id
     JOIN products p ON p.id=m.product_id JOIN chefs c ON c.id=p.chef_id JOIN users u ON u.id=c.user_id
     JOIN meal_settings ms ON ms.id=m.meal_id LEFT JOIN preorder_meals sm ON sm.session_id=k.id AND sm.meal_id=m.meal_id
     WHERE c.status='approved' AND u.active=TRUE AND p.active=TRUE AND ${AVAILABLE_MENU_SQL} AND ${categoryScope.sql}
@@ -287,8 +287,7 @@ export async function feed(
         cutoffAt: cutoff.toISOString(),
         disabled: !mealAvailability.some((row) => row.meal_id === m.id),
         preorder: mealAvailability.some(
-          (row) =>
-            row.meal_id === m.id && row.service_date === nextServiceDate(at),
+          (row) => row.meal_id === m.id && Boolean(row.is_preorder),
         ),
       };
     }),

@@ -18,10 +18,12 @@ export function catalogScope(
 ) {
   const today = serviceDate(now);
   const current = `((k.service_date=? OR (k.service_date=? AND ms.day_offset=1))
-    AND ((sm.id IS NULL AND k.is_open=TRUE) OR (sm.state='published' AND sm.opens_at<=clock.now_at)))`;
+    AND ((sm.id IS NULL AND k.is_open=TRUE) OR (sm.state='published' AND
+      (sm.opens_at<=clock.now_at OR (k.service_date=? AND sm.preorder_enabled=TRUE AND ?=TRUE)))))`;
   const future = `(k.service_date=? AND sm.state='published' AND sm.preorder_enabled=TRUE AND ?=TRUE)`;
   const values: unknown[] = [];
-  if (day !== "tomorrow") values.push(today, shiftServiceDate(today, -1));
+  if (day !== "tomorrow")
+    values.push(today, shiftServiceDate(today, -1), today, preorderEnabled);
   if (day !== "today") values.push(nextServiceDate(now), preorderEnabled);
   return {
     sql:
@@ -35,7 +37,7 @@ export function catalogScope(
 }
 export const AVAILABLE_MENU_SQL = `m.enabled=TRUE AND m.stock>0 AND m.cutoff_at>clock.now_at
   AND (sm.id IS NULL OR (sm.cutoff_at>clock.now_at AND (
-    k.service_date<=DATE(DATE_ADD(clock.now_at,INTERVAL 7 HOUR)) OR EXISTS (
+    sm.opens_at<=clock.now_at OR EXISTS (
     SELECT 1 FROM delivery_slots slot WHERE slot.schedule_id=sm.id AND slot.enabled=TRUE
     AND (CASE WHEN slot.capacity=0 THEN slot.ends_at ELSE slot.starts_at END)>clock.now_at AND (slot.capacity=0 OR slot.capacity>(
       SELECT COUNT(*) FROM order_delivery booked JOIN orders reserved ON reserved.id=booked.order_id
@@ -67,7 +69,7 @@ export function menuOptionMode(
     option.serviceDate,
     option.opensAt!,
     option.cutoffAt,
-    true,
+    option.mode === "PREORDER",
     now,
   );
   if (
@@ -116,17 +118,30 @@ export function regularDish(
     cancelBefore: undefined,
   };
 }
-export function catalogLabel(options: MenuOption[]) {
+export function catalogLabel(options: MenuOption[], today = serviceDate()) {
   const regular = options.some((o) => o.mode === "REGULAR");
-  const preorder = options.some((o) => o.mode === "PREORDER");
+  const dates = new Set(
+    options.filter((o) => o.mode === "PREORDER").map((o) => o.serviceDate),
+  );
+  const preorder = dates.size > 0;
+  const dayLabel =
+    dates.size > 1
+      ? "Hôm nay và ngày mai"
+      : dates.has(today)
+        ? "Hôm nay"
+        : "Ngày mai";
+  const preorderLabel =
+    dates.size > 1 ? "Đặt trước" : "Đặt trước · " + dayLabel;
   return {
     regular,
     preorder,
+    dayLabel,
+    preorderLabel,
     label:
       regular && preorder
         ? "Đang bán · Có nhận đặt trước"
         : preorder
-          ? "Đặt trước · Ngày mai"
+          ? preorderLabel
           : regular
             ? "Đang bán"
             : "Chưa mở bán",

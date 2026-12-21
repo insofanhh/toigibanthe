@@ -94,5 +94,6 @@ export function scheduleMode(
   if (parseUTC(cutoffAt).getTime() <= time) return null;
   if (date === nextServiceDate(now)) return preorder ? "PREORDER" : null;
   if (date !== today && date !== shiftServiceDate(today, -1)) return null;
-  return parseUTC(opensAt).getTime() <= time ? "REGULAR" : "WAITING";
+  if (parseUTC(opensAt).getTime() <= time) return "REGULAR";
+  return date === today && preorder ? "PREORDER" : "WAITING";
 }

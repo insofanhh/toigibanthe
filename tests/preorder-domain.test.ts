@@ -24,14 +24,17 @@ test("tomorrow uses Vietnam calendar, including year/month transitions", () => {
   assert.equal(nextServiceDate(new Date("2026-12-31T17:00:00Z")), "2027-01-02");
   assert.equal(shiftServiceDate("2028-02-28", 1), "2028-02-29");
 });
-test("tomorrow only, waiting after midnight, exact opening/cutoff boundaries", () => {
+test("preorder until the meal opens today, including overnight rollover and opt-out", () => {
   const opens = "2026-10-07T02:00:00Z",
     cutoff = "2026-10-07T04:00:00Z";
   const mode = (now: string, enabled = true) =>
     scheduleMode("2026-10-07", opens, cutoff, enabled, new Date(now));
   assert.equal(mode("2026-10-06T05:00:00Z"), "PREORDER");
   assert.equal(mode("2026-10-06T05:00:00Z", false), null);
-  assert.equal(mode("2026-10-06T17:00:00Z"), "WAITING");
+  assert.equal(mode("2026-10-06T17:00:00Z"), "PREORDER");
+  assert.equal(mode("2026-10-06T17:00:00Z", false), "WAITING");
+  assert.equal(mode("2026-10-07T01:59:59.999Z"), "PREORDER");
+  assert.equal(mode(opens, false), "REGULAR");
   assert.equal(mode(opens), "REGULAR");
   assert.equal(mode(cutoff), null);
   assert.equal(
@@ -46,7 +49,7 @@ test("tomorrow only, waiting after midnight, exact opening/cutoff boundaries", (
   );
 });
 
-test("live choices hide sold-out/full slots, preserve overnight meals, and reclassify tomorrow at midnight", () => {
+test("live choices hide sold-out/full slots, preserve overnight meals, and keep preorders until actual opening", () => {
   const option: MenuOption = {
     menuId: "one",
     meal: "breakfast",
@@ -75,7 +78,29 @@ test("live choices hide sold-out/full slots, preserve overnight meals, and recla
   );
   assert.equal(
     menuOptionMode(option, new Date("2026-10-06T17:00:00Z")),
+    "PREORDER",
+  );
+  assert.equal(
+    menuOptionMode(
+      { ...option, mode: "WAITING" },
+      new Date("2026-10-06T18:00:00Z"),
+    ),
     "WAITING",
+  );
+  assert.equal(
+    menuOptionMode({ ...option, slots: [] }, new Date("2026-10-06T18:00:00Z")),
+    null,
+  );
+  assert.equal(
+    catalogLabel([option], "2026-10-07").preorderLabel,
+    "Đặt trước · Hôm nay",
+  );
+  assert.equal(
+    catalogLabel(
+      [option, { ...option, serviceDate: "2026-10-08" }],
+      "2026-10-07",
+    ).preorderLabel,
+    "Đặt trước",
   );
   assert.equal(
     menuOptionMode(option, new Date("2026-10-06T23:00:00Z")),

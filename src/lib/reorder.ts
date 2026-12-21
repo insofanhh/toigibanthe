@@ -183,7 +183,7 @@ export async function getReorderOptions(
           ? effectivePrice(p.price, selected.sale_price, Boolean(campaign))
           : null,
         href: selected
-          ? `/dishes/${encodeURIComponent(p.product_id)}?menu=${encodeURIComponent(selected.id)}&day=${mode(selected) === "PREORDER" ? "tomorrow" : "today"}`
+          ? `/dishes/${encodeURIComponent(p.product_id)}?menu=${encodeURIComponent(selected.id)}&day=${selected.service_date === nextServiceDate(now) ? "tomorrow" : "today"}`
           : null,
       };
     }),

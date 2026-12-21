@@ -505,14 +505,12 @@ try {
   let rolled = await feed(location, { chefId }, midnight);
   assert.equal(
     rolled.dishes.length,
-    0,
-    "published meals stay hidden before opening after rollover",
+    1,
+    "published meal can still be preordered after midnight",
   );
-  assert.equal(rolled.chefs.length, 0);
-  assert.ok(
-    rolled.meals.every((m) => m.disabled),
-    "meal categories do not advertise unopened meals",
-  );
+  assert.equal(rolled.dishes[0].mode, "PREORDER");
+  assert.equal(rolled.chefs.length, 1);
+  assert.ok(rolled.meals.find((m) => m.id === "lunch")?.preorder);
   const opening = lunch.opensAt!;
   assert.equal(
     (
@@ -521,13 +519,23 @@ try {
         { chefId, limit: 1 },
         new Date(Date.parse(opening) - 1),
       )
-    ).dishes.length,
+    ).dishes[0].mode,
+    "PREORDER",
+  );
+  await exec("UPDATE preorder_meals SET preorder_enabled=FALSE WHERE id=?", [
+    lunch.scheduleId,
+  ]);
+  assert.equal(
+    (await feed(location, { chefId }, midnight)).dishes.length,
     0,
-    "hidden up to the exact opening boundary",
+    "disabled preorder is hidden until opening",
   );
   rolled = await feed(location, { chefId }, new Date(opening));
   assert.equal(rolled.dishes.length, 1);
   assert.equal(rolled.dishes[0].mode, "REGULAR");
+  await exec("UPDATE preorder_meals SET preorder_enabled=TRUE WHERE id=?", [
+    lunch.scheduleId,
+  ]);
   assert.equal(
     rolled.dishes[0].menuId,
     lunch.menuId,
@@ -670,7 +678,7 @@ try {
   assert.equal(
     (await feed(location, { chefId, day: "today" })).dishes.length,
     0,
-    "publishing a meal does not expose it before its opening",
+    "a future meal without an available slot stays hidden",
   );
   const beforeOpening = await feed(location, { chefId });
   const tomorrowChoice = beforeOpening.dishes.find((d) => d.id === product2)!;
@@ -684,10 +692,89 @@ try {
       d.options!.every((o) => o.mode !== "WAITING"),
     ),
   );
+  await saveChefSchedule(chef, {
+    date: serviceDate(),
+    mealId: "late",
+    state: "published",
+    preorderEnabled: true,
+  });
+  const sameDay = (await feed(location, { chefId, day: "today" })).dishes.find(
+    (d) => d.id === product2,
+  )!;
+  assert.equal(sameDay.mode, "PREORDER");
+  assert.equal(sameDay.serviceDate, serviceDate());
+  assert.equal(sameDay.menuId, todayMenu.id);
+  assert.ok(
+    (await feed(location, { chefId })).dishes
+      .find((d) => d.id === product2)!
+      .options!.some((o) => o.serviceDate === date),
+  );
+  const todayInput = {
+    ...base,
+    serviceDate: serviceDate(),
+    items: [{ menuId: todayMenu.id, quantity: 1 }],
+    deliverySlotId: sameDay.slots!.find((s) => s.enabled)!.id,
+    idempotencyKey: randomUUID(),
+  };
+  assert.equal(
+    (await quoteOrder(user, todayInput)).delivery?.wasPreorder,
+    true,
+  );
+  await assert.rejects(
+    () => quoteOrder(user, { ...todayInput, deliverySlotId: undefined }),
+    /khung giờ/,
+  );
+  await assert.rejects(
+    () =>
+      quoteOrder(user, { ...todayInput, deliverySlotId: copied.slots[0].id }),
+    /Khung giao/,
+  );
+  await assert.rejects(
+    () => createOrder(user, { ...todayInput, expectedPreorder: false }),
+    /chưa mở bán/,
+  );
+  await setKitchen(chef, false);
+  await assert.rejects(() => createOrder(user, todayInput), /tạm ngừng/);
+  await setKitchen(chef, true);
+  const sameDayOrder = await createOrder(user, todayInput);
+  const saved = await getOrder(sameDayOrder.id, user);
+  assert.equal(saved.service_date, serviceDate());
+  assert.equal(saved.was_preorder, 1);
+  assert.equal(
+    saved.delivery_starts_at,
+    sqlDate(new Date(sameDay.slots!.find((s) => s.enabled)!.startsAt)),
+  );
+  assert.equal(
+    (await feed(location, { chefId, day: "today" })).dishes.find(
+      (d) => d.id === product2,
+    )!.stock,
+    7,
+  );
   await exec("UPDATE preorder_meals SET opens_at=? WHERE id=?", [
     sqlDate(new Date(Date.now() - 3600000)),
     todayScheduleId,
   ]);
+  await assert.rejects(() => quoteOrder(user, todayInput), /đã mở bán/);
+  await assert.rejects(
+    () => createOrder(user, { ...todayInput, idempotencyKey: randomUUID() }),
+    /đã mở bán/,
+  );
+  assert.equal(
+    (await getOrder(sameDayOrder.id, user)).delivery_starts_at,
+    saved.delivery_starts_at,
+  );
+  assert.equal(
+    (await feed(location, { chefId, day: "today" })).dishes.find(
+      (d) => d.id === product2,
+    )!.stock,
+    7,
+  );
+  await transition(
+    user,
+    sameDayOrder.id,
+    "CANCELLED",
+    "Trả suất sau khi bữa mở",
+  );
   const normalInput = {
     ...base,
     items: [{ menuId: todayMenu.id, quantity: 1 }],
@@ -747,7 +834,7 @@ try {
     /hôm nay/,
   );
   console.log(
-    "PASS: tomorrow only, merged meals/pagination, slots, concurrency, payment snapshots, cancellation/refund, expiry, retry, chef queues, rollover.",
+    "PASS: today and tomorrow preorders, merged meals/pagination, slots, concurrency, payment snapshots, cancellation/refund, expiry, retry, chef queues, rollover.",
   );
 } finally {
   orderIds = (

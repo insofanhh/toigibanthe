@@ -263,7 +263,7 @@ const user = {
                     mode:
                       o.serviceDate === date && mockNow >= at("00:00")
                         ? mockNow < o.opensAt
-                          ? "WAITING"
+                          ? "PREORDER"
                           : "REGULAR"
                         : o.mode,
                   })),
@@ -444,7 +444,7 @@ const user = {
     assert.equal(
       await dialog.getByRole("heading", { name: /Hôm nay/ }).count(),
       0,
-      "preorders only show tomorrow",
+      "the open meal today is not a preorder choice",
     );
     await dialog
       .getByRole("heading", {
@@ -706,8 +706,40 @@ const user = {
       dish.name,
       "former tomorrow is now today's menu",
     );
-    mockNow = at("09:05");
     role = "user";
+    mockNow = at("07:30");
+    await page.goto(preorderUrl);
+    await page
+      .getByRole("button", { name: "Đặt trước & thanh toán" })
+      .waitFor();
+    await page.waitForFunction(
+      () => !document.querySelector('.summary button[type="submit"]')?.disabled,
+    );
+    assert.equal(quoted.expectedPreorder, true);
+    assert.equal(quoted.deliverySlotId, "slot-lunch");
+    assert.equal(
+      await page
+        .getByRole("button", { name: "Xác nhận lịch giao hôm nay" })
+        .count(),
+      0,
+    );
+    await page.goto(base + "/dishes/" + dish.id);
+    await page
+      .getByRole("button", { name: "Đặt trước · Hôm nay", exact: true })
+      .click();
+    await dialog.getByRole("heading", { name: /Hôm nay/ }).waitFor();
+    assert.equal(
+      await dialog.getByText("Bữa sáng", { exact: true }).count(),
+      0,
+    );
+    await dialog.locator('input[value="menu-lunch:slot-lunch"]').check();
+    await dialog.locator(".menu-choice-submit").click();
+    await page.waitForFunction(() =>
+      JSON.parse(localStorage.getItem("tgbd-cart")).some(
+        (x) => x.dish.deliverySlotId === "slot-lunch" && x.quantity === 2,
+      ),
+    );
+    mockNow = at("09:05");
     await page.goto(preorderUrl);
     await page
       .getByRole("button", { name: "Xác nhận lịch giao hôm nay" })

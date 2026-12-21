@@ -802,7 +802,10 @@ export function DishCard({
       ? [{ ...option, mode }]
       : [];
   });
-  const availability = catalogLabel(liveOptions || []);
+  const availability = catalogLabel(
+    liveOptions || [],
+    serviceDate(new Date(serverNow())),
+  );
   useEffect(() => setLiked(dish.liked), [dish.liked]);
   if (dish.options && !liveOptions?.length) return null;
   if (!dish.options && dish.mode === "WAITING") return null;
@@ -849,7 +852,7 @@ export function DishCard({
           <span className="dish-preorder-badge">
             {availability.regular
               ? "Có nhận đặt trước"
-              : "Đặt trước · Ngày mai"}
+              : availability.preorderLabel}
           </span>
         )}
         <button
@@ -891,7 +894,7 @@ export function DishCard({
           <span className="dot">·</span>
           <span>
             {availability.preorder && !availability.regular ? (
-              "Ngày mai"
+              availability.dayLabel
             ) : (
               <>
                 <AnimatedValue>{dish.prepMinutes}</AnimatedValue> phút
@@ -1336,8 +1339,10 @@ function DishDetail({ id }: { id: string }) {
       </Empty>
     );
   const current = regularDish(d, new Date(serverNow()), menuId || undefined);
-  const hasPreorder = d.options?.some(
-    (o) => menuOptionMode(o, new Date(serverNow())) === "PREORDER",
+  const now = new Date(serverNow());
+  const { preorder: hasPreorder, preorderLabel } = catalogLabel(
+    (d.options || []).filter((o) => menuOptionMode(o, now) === "PREORDER"),
+    serviceDate(now),
   );
   return (
     <>
@@ -1390,7 +1395,7 @@ function DishDetail({ id }: { id: string }) {
               {current
                 ? MEAL_NAMES[current.meal]
                 : hasPreorder
-                  ? "Đặt trước ngày mai"
+                  ? preorderLabel
                   : "Chưa mở bán"}
             </span>
             <span>
@@ -1415,25 +1420,26 @@ function DishDetail({ id }: { id: string }) {
             </p>
           )}
           <div className="dish-order-actions">
-            <Button
-              disabled={!current}
-              onClick={() => {
-                const available = regularDish(
-                  d,
-                  new Date(serverNow()),
-                  menuId || undefined,
-                );
-                if (available) add(available);
-              }}
-            >
-              <Plus size={18} /> Thêm vào giỏ · Hôm nay
-            </Button>
+            {current && (
+              <Button
+                onClick={() => {
+                  const available = regularDish(
+                    d,
+                    new Date(serverNow()),
+                    menuId || undefined,
+                  );
+                  if (available) add(available);
+                }}
+              >
+                <Plus size={18} /> Thêm vào giỏ · Hôm nay
+              </Button>
+            )}
             {hasPreorder && (
               <Button
                 secondary={Boolean(current)}
                 onClick={() => setChoosing(true)}
               >
-                <Clock size={18} /> Đặt trước · Ngày mai
+                <Clock size={18} /> {preorderLabel}
               </Button>
             )}
           </div>
@@ -1581,15 +1587,19 @@ function Favorites() {
   );
 }
 function Orders() {
-  const { user, revision, location, serverDate } = useApp(),
+  const { user, revision, location, serverDate, serverNow } = useApp(),
     { data, error } = useLoad(user ? "orders" : null, [revision]),
     { data: feed } = useLoad<Feed>(feedPath(location, "&limit=20"), [revision]);
   if (!user) return <NeedLogin />;
+  const now = serverNow();
+  const isUpcoming = (o: any) =>
+    o.was_preorder &&
+    (o.service_date > serverDate ||
+      (o.scheduled_opens_at && parseUTC(o.scheduled_opens_at).getTime() > now));
   const upcoming =
     data?.orders.filter(
       (o: any) =>
-        o.was_preorder &&
-        o.service_date > serverDate &&
+        isUpcoming(o) &&
         !["COMPLETED", "CANCELLED", "EXPIRED", "REJECTED"].includes(o.status),
     ) || [];
   const current =
@@ -1597,7 +1607,7 @@ function Orders() {
         (o: any) =>
           !["COMPLETED", "CANCELLED", "EXPIRED", "REJECTED"].includes(
             o.status,
-          ) && !(o.was_preorder && o.service_date > serverDate),
+          ) && !isUpcoming(o),
       ) || [],
     history =
       data?.orders.filter((o: any) =>
@@ -2522,12 +2532,13 @@ function CheckoutGroup({
     location?.addressId && !book && (loadingBook || bookError),
   );
 
-  const { data: deliveryOptions } = useLoad<Feed>(
+  const { data: deliveryOptions, reload: reloadOptions } = useLoad<Feed>(
     firstDish?.scheduleId
       ? feedPath(location, "&product=" + firstDish.id)
       : null,
     [revision],
   );
+  useCatalogClock(deliveryOptions, reloadOptions);
   const liveOption = deliveryOptions?.dishes
     .flatMap((d) => d.options || [])
     .find((o) => o.menuId === firstDish?.menuId);
@@ -2553,8 +2564,10 @@ function CheckoutGroup({
       (liveOption.mode === "PREORDER" &&
         (!liveSlot || !deliverySlotAvailable(liveSlot, serverNow())))),
   );
-  const rolledOver =
-    firstDish?.mode === "PREORDER" && firstDish.serviceDate === serverDate;
+  const mealOpened =
+    firstDish?.mode === "PREORDER" &&
+    firstDish.serviceDate === serverDate &&
+    liveOption?.mode === "REGULAR";
   const deliverySelection = {
     deliverySlotId: firstDish?.deliverySlotId,
     serviceDate: firstDish?.serviceDate,
@@ -2576,7 +2589,7 @@ function CheckoutGroup({
     let cancelled = false;
     setQuote(null);
     setQuoteError("");
-    if (!user || !location || !cart.length) {
+    if (!user || !location || !cart.length || mealOpened) {
       setQuoteBusy(false);
       return;
     }
@@ -2609,6 +2622,7 @@ function CheckoutGroup({
     location?.lng,
     itemsKey,
     selectionKey,
+    mealOpened,
     voucher,
     quoteRevision,
   ]);
@@ -2616,7 +2630,7 @@ function CheckoutGroup({
   if (!cart.length) return <Empty title="Giỏ hàng chưa có món" />;
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (busy || awaitingContact || invalidDelivery || rolledOver) return;
+    if (busy || awaitingContact || invalidDelivery || mealOpened) return;
     if (!location || !quote || quoteBusy) {
       setLocationOpen(true);
       return;
@@ -2662,11 +2676,11 @@ function CheckoutGroup({
       <form onSubmit={submit} className="checkout-grid">
         <div className="panel form">
           <h2>Thông tin giao hàng</h2>
-          {rolledOver && (
+          {mealOpened && (
             <Notice>
-              Ngày phục vụ của món đã chuyển sang hôm nay. Kiểm tra lại lịch
-              giao trước khi đặt.
-              {liveOption?.mode === "REGULAR" && !invalidDelivery && (
+              Bữa đã mở bán. Xác nhận để bỏ khung giờ đã chọn và giao theo thời
+              gian chuẩn bị.
+              {!invalidDelivery && (
                 <button
                   type="button"
                   className="text-button"
@@ -2675,26 +2689,29 @@ function CheckoutGroup({
                   Xác nhận lịch giao hôm nay
                 </button>
               )}
-              {liveOption?.mode === "WAITING" && (
-                <span> Bữa chưa mở bán; vui lòng quay lại đúng giờ.</span>
-              )}
             </Notice>
           )}
           {firstDish?.serviceDate && (
             <>
-              <ScheduleSummary dish={firstDish} hideSlot={!rolledOver} />
-              {firstDish.cancelBefore && firstDish.mode === "PREORDER" && (
-                <p className="muted small">
-                  Hủy trước {deliveryTime(firstDish.cancelBefore)} ngày{" "}
-                  {displayServiceDate(
-                    serviceDate(parseUTC(firstDish.cancelBefore)),
-                  )}
-                  .
-                </p>
-              )}
+              <ScheduleSummary dish={firstDish} hideSlot={!mealOpened} />
+              {!mealOpened &&
+                firstDish.cancelBefore &&
+                firstDish.mode === "PREORDER" && (
+                  <p className="muted small">
+                    {parseUTC(firstDish.cancelBefore).getTime() > serverNow()
+                      ? "Hủy trước " +
+                        deliveryTime(firstDish.cancelBefore) +
+                        " ngày " +
+                        displayServiceDate(
+                          serviceDate(parseUTC(firstDish.cancelBefore)),
+                        ) +
+                        "."
+                      : "Đã qua hạn tự hủy sau thanh toán. Vui lòng kiểm tra kỹ khung giao."}
+                  </p>
+                )}
             </>
           )}
-          {firstDish?.mode === "PREORDER" && !rolledOver && (
+          {firstDish?.mode === "PREORDER" && !mealOpened && (
             <Field label={"Khung giờ giao · " + MEAL_NAMES[firstDish.meal]}>
               <AppSelect
                 required
@@ -2865,7 +2882,7 @@ function CheckoutGroup({
               !quote ||
               quoteBusy ||
               invalidDelivery ||
-              rolledOver
+              mealOpened
             }
           >
             {busy ? (

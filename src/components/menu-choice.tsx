@@ -16,7 +16,6 @@ import {
   deliverySlotAvailable,
   deliverySlotDeadline,
   displayServiceDate,
-  shiftServiceDate,
   type MenuOption,
   type DeliverySlot,
 } from "@/lib/preorder-domain";
@@ -68,10 +67,7 @@ export function MenuChoice({
   }, [open, mounted, serverNow]);
   const choices = (dish.options || []).flatMap((o) => {
     const mode = menuOptionMode(o, new Date(now));
-    return mode === "PREORDER" &&
-      o.serviceDate === shiftServiceDate(serverDate, 1)
-      ? [{ ...o, mode }]
-      : [];
+    return mode === "PREORDER" ? [{ ...o, mode }] : [];
   });
   const dates = [...new Set(choices.map((o) => o.serviceDate))].sort();
   const items = choices.flatMap<{
@@ -133,12 +129,8 @@ export function MenuChoice({
             {dates.map((date) => (
               <section className="menu-choice-date" key={date}>
                 <h3>
-                  {date === serverDate
-                    ? "Hôm nay"
-                    : date === shiftServiceDate(serverDate, 1)
-                      ? "Đặt trước · Ngày mai"
-                      : "Quẩy đêm"}{" "}
-                  · {displayServiceDate(date)}
+                  Đặt trước · {date === serverDate ? "Hôm nay" : "Ngày mai"} ·{" "}
+                  {displayServiceDate(date)}
                 </h3>
                 {Object.entries(MEAL_NAMES).map(([meal, label]) => {
                   const group = items.filter(
@@ -253,7 +245,7 @@ export function ScheduleSummary({
   dish: Dish;
   hideSlot?: boolean;
 }) {
-  const { serverNow } = useApp();
+  const { serverNow, serverDate } = useApp();
   if (!dish.serviceDate) return null;
   if (dish.options)
     return (
@@ -266,12 +258,13 @@ export function ScheduleSummary({
                 ...o,
                 mode: menuOptionMode(o, new Date(serverNow())) || "WAITING",
               })),
+              serverDate,
             ).label
           }
         </span>
         {dish.options.some(
           (o) => menuOptionMode(o, new Date(serverNow())) === "PREORDER",
-        ) && <span>Bấm Đặt trước để chọn bữa và khung giao ngày mai.</span>}
+        ) && <span>Bấm Đặt trước để chọn bữa và khung giao.</span>}
       </div>
     );
   return (
