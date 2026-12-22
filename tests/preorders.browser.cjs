@@ -251,6 +251,20 @@ const user = {
           unreadCounts: { total: 0, news: 0, order: 0 },
         };
       else if (path === "/api/push/config") data = { configured: false };
+      else if (path === "/api/vouchers")
+        data = {
+          vouchers: [
+            {
+              id: "coupon-fixture",
+              chef_id: dish.chefId,
+              code: "QA5",
+              title: "Giảm 5.000đ",
+              min_subtotal: 10000,
+              discount_amount: 5000,
+              expires_at: date + " 23:59:00",
+            },
+          ],
+        };
       else if (path === "/api/catalog")
         data = {
           dishes: catalogHidden
@@ -279,16 +293,36 @@ const user = {
           hasMore: false,
           cursor: null,
         };
+      else if (path === "/api/orders/attempt") data = { id: null };
       else if (path === "/api/orders/quote") {
         quoted = request.postDataJSON();
         data = {
-          items: [
-            { menuId: quoted.items[0].menuId, quantity: 1, price: 30000 },
-          ],
-          subtotal: 30000,
-          discount: 0,
+          items: quoted.items.map((i) => ({
+            ...i,
+            price:
+              dish.options.find((o) => o.menuId === i.menuId)?.price || 30000,
+          })),
+          subtotal: quoted.items.reduce(
+            (s, i) =>
+              s +
+              i.quantity *
+                (dish.options.find((o) => o.menuId === i.menuId)?.price ||
+                  30000),
+            0,
+          ),
+          discount: quoted.voucher === "QA5" ? 5000 : 0,
           deliveryFee: 15000,
-          total: 45000,
+          total:
+            15000 -
+            (quoted.voucher === "QA5" ? 5000 : 0) +
+            quoted.items.reduce(
+              (s, i) =>
+                s +
+                i.quantity *
+                  (dish.options.find((o) => o.menuId === i.menuId)?.price ||
+                    30000),
+              0,
+            ),
         };
       } else if (path === "/api/chef")
         data = {
@@ -368,9 +402,9 @@ const user = {
       });
     assert.equal(
       await page.locator(".dish-card").count(),
-      2,
-      "one card per distinct product per section, not one per meal",
-    ); // Near + recommended sections.
+      1,
+      "home avoids repeating the first nearby products in the recommended section",
+    );
     assert.equal(
       await page.getByText("Món chưa mở bán", { exact: true }).count(),
       0,
@@ -428,9 +462,7 @@ const user = {
     assert.equal(normalCart[0].dish.mode, "REGULAR");
     assert.equal(normalCart[0].dish.deliverySlotId, undefined);
     await page.goto(base + "/checkout");
-    await page
-      .getByRole("button", { name: "Tạo đơn & xem thanh toán" })
-      .waitFor();
+    await page.getByRole("button", { name: /Tạo đơn ·/ }).waitFor();
     assert.equal(
       await page.getByLabel("Khung giờ giao", { exact: true }).count(),
       0,
@@ -447,12 +479,13 @@ const user = {
       "the open meal today is not a preorder choice",
     );
     await dialog
-      .getByRole("heading", {
-        name: "Đặt trước · Ngày mai · " + date.split("-").reverse().join("/"),
+      .getByText("Ngày mai · " + date.split("-").reverse().join("/"), {
+        exact: false,
       })
       .waitFor();
     await dialog.getByText("Bữa sáng", { exact: true }).waitFor();
     await dialog.getByText("Bữa trưa", { exact: true }).waitFor();
+    await dialog.getByRole("button", { name: /Bữa trưa/ }).click();
     assert.equal(
       await dialog.locator('input[value="menu-lunch:slot-full"]').isDisabled(),
       true,
@@ -464,7 +497,7 @@ const user = {
       fullPage: true,
     });
 
-    await dialog.getByRole("button", { name: /Đặt trước ·/ }).click();
+    await dialog.getByRole("button", { name: /Thêm vào giỏ ·/ }).click();
     const cart = await page.evaluate(() =>
       JSON.parse(localStorage.getItem("tgbd-cart")),
     );
@@ -477,20 +510,19 @@ const user = {
     await page.goto(base + "/cart");
     assert.equal(
       await page
-        .locator(".cart-group")
+        .locator(".user-cart-group")
         .first()
         .waitFor()
-        .then(() => page.locator(".cart-group").count()),
+        .then(() => page.locator(".user-cart-group").count()),
       2,
     );
     await page
-      .locator(".cart-group")
+      .locator(".user-cart-group")
       .nth(1)
-      .getByRole("link", { name: /Tiếp tục đặt món/ })
+      .getByRole("link", { name: "Chọn nhóm này", exact: true })
       .click();
-    await page
-      .getByRole("button", { name: "Đặt trước & thanh toán" })
-      .waitFor();
+    await page.getByRole("link", { name: /Tiếp tục/ }).click();
+    await page.getByRole("button", { name: /Tạo đơn ·/ }).waitFor();
     assert.equal(
       await page
         .getByLabel("Ngày giao (theo thực đơn, không thể chỉnh sửa)")
@@ -523,6 +555,25 @@ const user = {
       path: ".local/preorders-check/checkout-mobile.png",
       fullPage: true,
     });
+    await page
+      .getByRole("button", { name: "Mã giảm giá", exact: true })
+      .click();
+    const coupons = page.getByRole("dialog", { name: "Mã giảm giá" });
+    await coupons.locator(".user-voucher").click();
+    await coupons.waitFor({ state: "detached" });
+    await page.waitForFunction(
+      () => !document.querySelector('.summary button[type="submit"]')?.disabled,
+    );
+    assert.equal(
+      await page.getByRole("checkbox", { name: /Giá đã thay đổi/ }).count(),
+      0,
+      "choosing a voucher recalculates without a surprise-price confirmation",
+    );
+    assert.notEqual(
+      await page.evaluate(() => document.body.style.position),
+      "fixed",
+      "nested voucher sheet restores page scroll",
+    );
     let submittedOrder = null;
     await page.route("**/api/orders", async (route) => {
       if (route.request().method() !== "POST") return route.fallback();
@@ -534,7 +585,7 @@ const user = {
         body: JSON.stringify({ error: "Kiểm tra địa chỉ giao thành công." }),
       });
     });
-    await page.getByRole("button", { name: "Đặt trước & thanh toán" }).click();
+    await page.getByRole("button", { name: /Tạo đơn ·/ }).click();
     await page
       .getByText("Kiểm tra địa chỉ giao thành công.", { exact: true })
       .waitFor();
@@ -545,14 +596,16 @@ const user = {
     assert.equal(submittedOrder.deliverySlotId, "slot-lunch");
     role = "chef";
     await page.goto(base + "/chef?tab=menu&day=today");
-    await page.getByRole("button", { name: "Thêm món vào bữa" }).click();
+    await page.getByRole("button", { name: "Thêm món", exact: true }).click();
     const todayForm = page.locator(".menu-product-form");
     await todayForm
       .getByRole("checkbox", {
         name: "Cho phép đặt trước món này vào ngày mai",
       })
       .check();
-    await todayForm.getByRole("button", { name: "Lưu vào 1 bữa" }).click();
+    await todayForm
+      .getByRole("button", { name: "Lưu và đăng ngày mai" })
+      .click();
     await todayForm.waitFor({ state: "detached" });
     assert.equal(savedMenu.allowPreorderTomorrow, true);
     assert.equal(savedMenu.date, today);
@@ -572,7 +625,7 @@ const user = {
       0,
       "empty meals do not show publication controls",
     );
-    await page.getByRole("button", { name: "Thêm món vào bữa" }).click();
+    await page.getByRole("button", { name: "Thêm món", exact: true }).click();
     const menuForm = page.locator(".menu-product-form");
     await menuForm
       .getByRole("checkbox", { name: "Bữa sáng", exact: true })
@@ -652,7 +705,7 @@ const user = {
       fullPage: true,
     });
     // Keep the open menu form bound to its original date at midnight.
-    await page.getByRole("button", { name: "Thêm món vào bữa" }).click();
+    await page.getByRole("button", { name: "Thêm món", exact: true }).click();
     await page
       .locator(".menu-product-form")
       .getByLabel("Số suất bữa sáng", { exact: true })
@@ -661,8 +714,8 @@ const user = {
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
     await page.waitForFunction(
       (d) =>
-        [...document.querySelectorAll("p.schedule-date")].some((p) =>
-          p.textContent.includes(d),
+        [...document.querySelectorAll('a[href*="day=tomorrow"]')].some((p) =>
+          p.textContent.includes(d.slice(0, 5)),
         ),
       newDate.split("-").reverse().join("/"),
     );
@@ -692,26 +745,24 @@ const user = {
       "dirty form saves original service date after rollover",
     );
     assert.equal(
-      await page.locator(".menu-item").count(),
+      await page.locator(".chef-menu-row").count(),
       0,
       "new tomorrow starts empty",
     );
     await page
-      .locator(".day-selector")
-      .getByRole("link", { name: "Hôm nay", exact: true })
+      .locator(".chef-primary-tabs")
+      .getByRole("link", { name: /^Hôm nay/ })
       .click();
-    await page.locator(".menu-item").first().waitFor();
+    await page.locator(".chef-menu-row").first().waitFor();
     assert.equal(
-      await page.locator(".menu-item h3").first().innerText(),
+      await page.locator(".chef-menu-row strong").first().innerText(),
       dish.name,
       "former tomorrow is now today's menu",
     );
     role = "user";
     mockNow = at("07:30");
     await page.goto(preorderUrl);
-    await page
-      .getByRole("button", { name: "Đặt trước & thanh toán" })
-      .waitFor();
+    await page.getByRole("button", { name: /Tạo đơn ·/ }).waitFor();
     await page.waitForFunction(
       () => !document.querySelector('.summary button[type="submit"]')?.disabled,
     );
@@ -727,7 +778,10 @@ const user = {
     await page
       .getByRole("button", { name: "Đặt trước · Hôm nay", exact: true })
       .click();
-    await dialog.getByRole("heading", { name: /Hôm nay/ }).waitFor();
+    await dialog
+      .getByText(/Hôm nay ·/)
+      .first()
+      .waitFor();
     assert.equal(
       await dialog.getByText("Bữa sáng", { exact: true }).count(),
       0,
@@ -747,9 +801,7 @@ const user = {
     await page
       .getByRole("button", { name: "Xác nhận lịch giao hôm nay" })
       .click();
-    await page
-      .getByRole("button", { name: "Tạo đơn & xem thanh toán" })
-      .waitFor();
+    await page.getByRole("button", { name: /Tạo đơn ·/ }).waitFor();
     assert.equal(
       await page.getByLabel("Khung giờ giao", { exact: true }).count(),
       0,

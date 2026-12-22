@@ -102,8 +102,8 @@ export type OrderRecord = {
   items?: unknown[];
   events?: unknown[];
 };
-const orderSQL =
-  "SELECT o.*,EXISTS(SELECT 1 FROM order_events ev WHERE ev.order_id=o.id AND ev.status='ACCEPTED' AND ev.actor_id='system:sepay') auto_accepted,CASE WHEN d.was_preorder THEN (SELECT MAX(p.prep_minutes) FROM order_items oi JOIN products p ON p.id=oi.product_id WHERE oi.order_id=o.id) END prep_minutes,EXISTS(SELECT 1 FROM order_events ev WHERE ev.order_id=o.id AND ev.status='EARLY_ALLOWED' AND ev.actor_id=o.user_id) early_allowed,d.service_date,d.was_preorder,d.starts_at delivery_starts_at,d.ends_at delivery_ends_at,d.opens_at scheduled_opens_at,d.cancel_before,c.name chef_name,c.avatar_url chef_avatar,c.address chef_address,c.user_id chef_user_id,COALESCE(ps.automatic,0) automatic_payment,(SELECT COALESCE(SUM(t.amount),0) FROM sepay_transactions t WHERE t.order_id=o.id AND t.result IN (\"PARTIAL\",\"PAID\",\"OVERPAID\")) received_amount FROM orders o JOIN chefs c ON c.id=o.chef_id LEFT JOIN sepay_order_settings ps ON ps.order_id=o.id LEFT JOIN order_delivery d ON d.order_id=o.id";
+export const orderSQL =
+  "SELECT o.*,EXISTS(SELECT 1 FROM order_events ev WHERE ev.order_id=o.id AND ev.status='ACCEPTED' AND ev.actor_id='system:sepay') auto_accepted,CASE WHEN d.was_preorder THEN (SELECT MAX(p.prep_minutes) FROM order_items oi JOIN products p ON p.id=oi.product_id WHERE oi.order_id=o.id) END prep_minutes,EXISTS(SELECT 1 FROM order_events ev WHERE ev.order_id=o.id AND ev.status='EARLY_ALLOWED' AND ev.actor_id=o.user_id) early_allowed,d.service_date,d.was_preorder,d.starts_at delivery_starts_at,d.ends_at delivery_ends_at,d.opens_at scheduled_opens_at,d.cancel_before,(SELECT u.phone FROM users u WHERE u.id=c.user_id) chef_phone,c.name chef_name,c.avatar_url chef_avatar,c.address chef_address,c.user_id chef_user_id,COALESCE(ps.automatic,0) automatic_payment,(SELECT COALESCE(SUM(t.amount),0) FROM sepay_transactions t WHERE t.order_id=o.id AND t.result IN (\"PARTIAL\",\"PAID\",\"OVERPAID\")) received_amount FROM orders o JOIN chefs c ON c.id=o.chef_id LEFT JOIN sepay_order_settings ps ON ps.order_id=o.id LEFT JOIN order_delivery d ON d.order_id=o.id";
 export async function getOrder(
   id: string,
   user: Actor,
@@ -627,6 +627,9 @@ export async function listOrders(
         : " ORDER BY o.created_at DESC LIMIT 100"),
     values,
   );
+  return orderCards(orders);
+}
+export async function orderCards<T extends OrderRecord>(orders: T[]) {
   const items = orders.length
     ? await rows<{
         order_id: string;
@@ -648,6 +651,7 @@ export async function listOrders(
         dish_names: [...new Set(dishes.map((i) => i.name))],
         dish_count: new Set(dishes.map((i) => i.product_id)).size,
         item_quantity: dishes.reduce((sum, i) => sum + Number(i.quantity), 0),
+        portions: dishes.map((i) => ({ name: i.name, quantity: Number(i.quantity) })),
       };
     }),
   );

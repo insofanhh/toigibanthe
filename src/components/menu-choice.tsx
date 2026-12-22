@@ -1,9 +1,9 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { useEffect, useState } from "react";
 import { menuOptionMode, catalogLabel } from "@/lib/menu-availability";
-import { CalendarDays, Clock, X } from "lucide-react";
+import { CalendarDays, Clock, Minus, Plus } from "lucide-react";
 import { useApp } from "./providers";
+import { UserSheet } from "./user-sheet";
 import {
   MEAL_NAMES,
   money,
@@ -19,7 +19,6 @@ import {
   type MenuOption,
   type DeliverySlot,
 } from "@/lib/preorder-domain";
-
 export function dishHref(dish: Dish) {
   return `/dishes/${dish.id}`;
 }
@@ -32,44 +31,32 @@ export function MenuChoice({
   open: boolean;
   onClose: () => void;
 }) {
+  return open ? <DeliveryChoice dish={dish} onClose={onClose} /> : null;
+}
+function DeliveryChoice({
+  dish,
+  onClose,
+}: {
+  dish: Dish;
+  onClose: () => void;
+}) {
   const { add, serverDate, serverNow } = useApp();
-  const dialog = useRef<HTMLDialogElement>(null);
-  const [mounted, setMounted] = useState(false);
-  const [selection, setSelection] = useState("");
-  const [now, setNow] = useState(Date.now());
-  const [quantity, setQuantity] = useState(1);
-  useEffect(() => setMounted(true), []);
-  useEffect(() => {
-    if (!open || !mounted) return;
-    setSelection("");
-    setQuantity(1);
-    setNow(serverNow());
-    const scrollY = window.scrollY;
-    const original = {
-      position: document.body.style.position,
-      top: document.body.style.top,
-      width: document.body.style.width,
-    };
-    document.body.style.position = "fixed";
-    document.body.style.top = `-${scrollY}px`;
-    document.body.style.width = "100%";
-    dialog.current?.showModal();
-    dialog.current
-      ?.querySelector<HTMLButtonElement>(".icon-button")
-      ?.focus({ preventScroll: true });
-    const interval = setInterval(() => setNow(serverNow()), 1000);
-    return () => {
-      clearInterval(interval);
-      dialog.current?.close();
-      Object.assign(document.body.style, original);
-      window.scrollTo({ top: scrollY, behavior: "instant" });
-    };
-  }, [open, mounted, serverNow]);
-  const choices = (dish.options || []).flatMap((o) => {
-    const mode = menuOptionMode(o, new Date(now));
-    return mode === "PREORDER" ? [{ ...o, mode }] : [];
-  });
+  const [now, setNow] = useState(serverNow()),
+    [selection, setSelection] = useState(""),
+    [quantity, setQuantity] = useState(1);
+  const choices = (dish.options || []).flatMap((o) =>
+    menuOptionMode(o, new Date(now)) === "PREORDER"
+      ? [{ ...o, mode: "PREORDER" as const }]
+      : [],
+  );
   const dates = [...new Set(choices.map((o) => o.serviceDate))].sort();
+  const [day, setDay] = useState(() => dates[0] || "");
+  const activeDate = dates.includes(day) ? day : dates[0];
+  const [expanded, setExpanded] = useState("");
+  useEffect(() => {
+    const t = setInterval(() => setNow(serverNow()), 1000);
+    return () => clearInterval(t);
+  }, [serverNow]);
   const items = choices.flatMap<{
     key: string;
     option: MenuOption;
@@ -83,159 +70,236 @@ export function MenuChoice({
         }))
       : [{ key: option.menuId, option, slot: undefined }],
   );
-  const selected = items.find((i) => i.key === selection);
   const available = (item: (typeof items)[number]) =>
-    item.option.mode !== "WAITING" &&
     item.option.stock > 0 &&
     parseUTC(item.option.cutoffAt).getTime() > now &&
     (!item.slot || deliverySlotAvailable(item.slot, now));
+  const selected = items.find((i) => i.key === selection);
+  const groups = Object.entries(MEAL_NAMES)
+    .map(([meal, label]) => ({
+      meal,
+      label,
+      items: items.filter(
+        (i) => i.option.serviceDate === activeDate && i.option.meal === meal,
+      ),
+    }))
+    .filter((g) => g.items.length);
+  const activeMeal = groups.some((g) => g.meal === expanded)
+    ? expanded
+    : groups.find((g) => g.items.some(available))?.meal || groups[0]?.meal;
+  const max = Math.min(30, selected?.option.stock || 30);
   function choose() {
-    if (!selected || !available(selected)) return;
-    const { option, slot } = selected;
-    const value: Dish = {
-      ...dish,
-      ...option,
-      options: undefined,
-      deliverySlotId: slot?.id,
-      deliveryStartsAt: slot?.startsAt,
-      deliveryEndsAt: slot?.endsAt,
-    };
-    add(value, quantity);
+    if (!selected || !available(selected) || quantity > max) return;
+    add(
+      {
+        ...dish,
+        ...selected.option,
+        options: undefined,
+        deliverySlotId: selected.slot?.id,
+        deliveryStartsAt: selected.slot?.startsAt,
+        deliveryEndsAt: selected.slot?.endsAt,
+      },
+      quantity,
+    );
     onClose();
   }
   return (
-    mounted &&
-    createPortal(
-      <dialog
-        ref={dialog}
-        className="reviews-dialog menu-choice-dialog"
-        aria-label={`Chọn lịch giao ${dish.name}`}
-        onClose={onClose}
-        onCancel={onClose}
-      >
-        <div className="sheet-header">
-          <h2>{dish.name}</h2>
-          <button
-            type="button"
-            className="icon-button"
-            aria-label="Đóng chọn lịch giao"
-            onClick={onClose}
-          >
-            <X size={20} />
-          </button>
-        </div>
-        <div className="menu-choice-content">
-          <div className="menu-choice-meals">
+    <UserSheet title="Chọn giờ giao" onClose={onClose}>
+      <div className="user-sheet-content">
+        <p className="muted">
+          {dish.name} · {dish.chefName}
+        </p>
+        {dates.length > 1 ? (
+          <div className="user-tabs" aria-label="Ngày giao">
             {dates.map((date) => (
-              <section className="menu-choice-date" key={date}>
-                <h3>
-                  Đặt trước · {date === serverDate ? "Hôm nay" : "Ngày mai"} ·{" "}
-                  {displayServiceDate(date)}
-                </h3>
-                {Object.entries(MEAL_NAMES).map(([meal, label]) => {
-                  const group = items.filter(
-                    (i) =>
-                      i.option.serviceDate === date && i.option.meal === meal,
-                  );
-                  if (!group.length) return null;
-                  return (
-                    <fieldset key={meal}>
-                      <legend>{label}</legend>
-                      <div className="delivery-slot-options">
-                        {group.map((item) => (
-                          <label
-                            key={item.key}
-                            className={`delivery-slot-option ${selection === item.key ? "selected" : ""} ${!available(item) ? "unavailable" : ""}`}
-                          >
-                            <input
-                              type="radio"
-                              name="delivery-choice"
-                              value={item.key}
-                              checked={selection === item.key}
-                              disabled={!available(item)}
-                              onChange={() => setSelection(item.key)}
-                            />
-                            <span>
-                              <strong>
-                                {item.slot
-                                  ? `${deliveryTime(item.slot.startsAt)}–${deliveryTime(item.slot.endsAt)}`
-                                  : "Giao theo thời gian chuẩn bị"}
-                              </strong>
-                              {item.slot &&
-                                serviceDate(parseUTC(item.slot.startsAt)) !==
-                                  date && (
-                                  <small>
-                                    Ngày giao:{" "}
-                                    {displayServiceDate(
-                                      serviceDate(parseUTC(item.slot.startsAt)),
-                                    )}
-                                  </small>
-                                )}
-                              <small>
-                                {money(item.option.price)} ·{" "}
-                                {item.option.mode === "WAITING"
-                                  ? `Mở bán ${deliveryTime(item.option.opensAt!)}`
-                                  : item.slot && !item.slot.enabled
-                                    ? "Ngừng nhận"
-                                    : item.slot &&
-                                        parseUTC(
-                                          deliverySlotDeadline(item.slot),
-                                        ).getTime() <= now
-                                      ? "Đã quá giờ giao"
-                                      : item.slot &&
-                                          !item.slot.automatic &&
-                                          !item.slot.remaining
-                                        ? "Đã đủ đơn"
-                                        : `Còn ${item.option.stock} suất`}
-                              </small>
-                            </span>
-                          </label>
-                        ))}
-                      </div>
-                    </fieldset>
-                  );
-                })}
-              </section>
+              <button
+                key={date}
+                className={date === activeDate ? "selected" : ""}
+                aria-pressed={date === activeDate}
+                onClick={() => {
+                  setDay(date);
+                  setSelection("");
+                  setExpanded("");
+                }}
+              >
+                {date === serverDate ? "Hôm nay" : "Ngày mai"}
+                <small>{displayServiceDate(date)}</small>
+              </button>
             ))}
-            {!dates.length && (
-              <p role="status">
-                Món hoặc khung giao đã ngừng nhận. Vui lòng chọn món khác.
-              </p>
-            )}
           </div>
-          <label className="field">
-            <span>Số lượng</span>
+        ) : (
+          <p className="user-date">
+            <CalendarDays size={16} />
+            {activeDate === serverDate ? "Hôm nay" : "Ngày mai"} ·{" "}
+            {activeDate && displayServiceDate(activeDate)}
+          </p>
+        )}
+        {groups.map((group) => {
+          const option = group.items[0].option,
+            expanded = group.meal === activeMeal,
+            remaining = group.items.filter(available).length;
+          return (
+            <section className="user-meal-choice" key={group.meal}>
+              <button
+                className="user-meal-heading"
+                aria-expanded={expanded}
+                onClick={() => setExpanded(group.meal)}
+              >
+                <strong>{group.label}</strong>
+                <span>{money(option.price)} / suất</span>
+              </button>
+              <p className="muted small">
+                Còn {option.stock} suất cho cả bữa
+                {!expanded && " · " + remaining + " khung còn nhận"}
+              </p>
+              {expanded && (
+                <div
+                  className="delivery-slot-options"
+                  role="radiogroup"
+                  aria-label={group.label}
+                >
+                  {group.items.map((item) => {
+                    const okay = available(item),
+                      reason = !item.slot?.enabled
+                        ? "Ngừng nhận"
+                        : item.slot &&
+                            parseUTC(
+                              deliverySlotDeadline(item.slot),
+                            ).getTime() <= now
+                          ? "Đã quá giờ"
+                          : !okay
+                            ? "Đã đủ đơn"
+                            : "";
+                    return (
+                      <label
+                        key={item.key}
+                        className={`delivery-slot-option ${selection === item.key ? "selected" : ""} ${!okay ? "unavailable" : ""}`}
+                      >
+                        <input
+                          type="radio"
+                          name="delivery-choice"
+                          value={item.key}
+                          checked={selection === item.key}
+                          disabled={!okay}
+                          onChange={() => {
+                            setSelection(item.key);
+                            setQuantity((q) =>
+                              Math.min(
+                                q,
+                                Math.max(1, Math.min(30, item.option.stock)),
+                              ),
+                            );
+                          }}
+                        />
+                        <span>
+                          <strong>
+                            {item.slot
+                              ? deliveryTime(item.slot.startsAt) +
+                                "–" +
+                                deliveryTime(item.slot.endsAt)
+                              : "Theo thời gian chuẩn bị"}
+                          </strong>
+                          {item.slot &&
+                            serviceDate(parseUTC(item.slot.startsAt)) !==
+                              activeDate && (
+                              <small>
+                                {displayServiceDate(
+                                  serviceDate(parseUTC(item.slot.startsAt)),
+                                )}
+                              </small>
+                            )}
+                          {!okay && <small>{reason}</small>}
+                          {okay && item.slot && !item.slot.automatic && (
+                            <small>
+                              Còn {item.slot.remaining} đơn trong khung
+                            </small>
+                          )}
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          );
+        })}
+        {!dates.length && (
+          <p role="status">
+            Món hoặc khung giao đã ngừng nhận. Hãy chọn món khác.
+          </p>
+        )}
+      </div>
+      <div className="user-sheet-footer">
+        <div className="spread">
+          <strong>Số lượng</strong>
+          <div className="user-quantity">
+            <button
+              aria-label="Bớt một phần"
+              disabled={quantity <= 1}
+              onClick={() => setQuantity((q) => q - 1)}
+            >
+              <Minus size={17} />
+            </button>
             <input
               aria-label="Số lượng món"
               type="number"
               min={1}
-              max={Math.min(30, selected?.option.stock || 30)}
+              max={max}
               value={quantity}
               onChange={(e) =>
                 setQuantity(
-                  Math.max(1, Math.min(30, Number(e.target.value) || 1)),
+                  Math.max(1, Math.min(max, Number(e.target.value) || 1)),
                 )
               }
             />
-          </label>
+            <button
+              aria-label="Thêm một phần"
+              disabled={quantity >= max}
+              onClick={() => setQuantity((q) => q + 1)}
+            >
+              <Plus size={17} />
+            </button>
+          </div>
         </div>
+        {selected && (
+          <div className="user-choice-summary">
+            <Clock size={16} />
+            {displayServiceDate(selected.option.serviceDate)} ·{" "}
+            {selected.slot
+              ? deliveryTime(selected.slot.startsAt) +
+                "–" +
+                deliveryTime(selected.slot.endsAt)
+              : "Theo thời gian chuẩn bị"}
+          </div>
+        )}
+        {selected?.option.cancelBefore && (
+          <p className="small muted">
+            {parseUTC(selected.option.cancelBefore).getTime() > now
+              ? "Hủy trước " +
+                deliveryTime(selected.option.cancelBefore) +
+                " ngày " +
+                displayServiceDate(
+                  serviceDate(parseUTC(selected.option.cancelBefore)),
+                )
+              : "Đã qua hạn tự hủy sau thanh toán."}
+          </p>
+        )}
+        {selected && !available(selected) && (
+          <p className="notice error" role="alert">
+            Khung đã ngừng nhận. Chọn khung khác.
+          </p>
+        )}
         <button
-          type="button"
           className="button menu-choice-submit"
-          disabled={
-            !selected ||
-            !available(selected) ||
-            quantity > selected.option.stock
-          }
+          disabled={!selected || !available(selected) || quantity > max}
           onClick={choose}
         >
-          <Clock size={16} />
-          Đặt trước
-          {selected ? ` · ${money(selected.option.price * quantity)}` : ""}
+          {selected
+            ? "Thêm vào giỏ · " + money(selected.option.price * quantity)
+            : "Chọn giờ để thêm món"}
         </button>
-      </dialog>,
-      document.body,
-    )
+      </div>
+    </UserSheet>
   );
 }
 export function ScheduleSummary({

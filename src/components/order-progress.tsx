@@ -117,7 +117,7 @@ export function OrderProgress({
             <div key={s} className={done ? "done" : ""}>
               {i > 0 && done && (
                 <i
-                  className={`progress-line ${s === status ? "is-current" : ""}`}
+                  className={`progress-line ${s === status && !["COMPLETED", "CANCELLED", "REJECTED", "EXPIRED"].includes(status) ? "is-current" : ""}`}
                   aria-hidden="true"
                 />
               )}

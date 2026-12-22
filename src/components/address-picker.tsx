@@ -352,6 +352,9 @@ export function AddressPicker({ onClose }: { onClose?: () => void }) {
           <span>
             <strong>
               {a.label}
+              {current && (
+                <small className="address-default">Đang giao đến</small>
+              )}
               {!!a.is_default && (
                 <small className="address-default">Mặc định</small>
               )}

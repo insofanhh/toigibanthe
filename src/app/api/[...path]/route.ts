@@ -1,6 +1,8 @@
+import { customerOrders } from "@/lib/customer-orders";
 import { saveMenus } from "@/lib/manage";
 import { menuSaveSchema } from "@/lib/validation";
 import { copyTomorrowMenu } from "@/lib/manage";
+import { chefWorkOrders, updateChefStock } from "@/lib/chef-workspace";
 import {
   adminPreorderOverview,
   chefSchedules,
@@ -72,7 +74,7 @@ import {
   verificationInfo,
 } from "@/lib/email-verification";
 import { rows, exec, transaction, sqlDate } from "@/lib/db";
-import { feed, nearbyMapChefs } from "@/lib/catalog";
+import { feed, nearbyMapChefs, availableFavoriteIds } from "@/lib/catalog";
 import { getHomePopupSettings, saveHomePopupSettings } from "@/lib/home-popups";
 import {
   checkoutSchema,
@@ -354,6 +356,9 @@ async function dispatch(req: Request) {
           .min(1)
           .max(100)
           .parse(url.searchParams.get("limit") || 60),
+        sort: z.enum(["near","rating","price"]).parse(url.searchParams.get("sort")||"near"),
+        maxPrice: url.searchParams.has("maxPrice") ? z.coerce.number().int().min(1).max(10000000).parse(url.searchParams.get("maxPrice")) : undefined,
+        receiving: z.enum(["all","regular","preorder"]).parse(url.searchParams.get("receiving")||"all"),
         sale: url.searchParams.get("sale") === "true",
         favorite: url.searchParams.get("favorite") === "true",
       },
@@ -432,6 +437,7 @@ async function dispatch(req: Request) {
     const user = (await actor())!;
     if (method === "GET")
       return {
+        availableIds: url.searchParams.has("lat") && url.searchParams.has("lng") ? await availableFavoriteIds(user.id,{...point.parse({lat:Number(url.searchParams.get("lat")),lng:Number(url.searchParams.get("lng"))}),address:""}) : undefined,
         favorites: await rows(
           "SELECT p.*,c.name chef_name FROM favorites f JOIN products p ON p.id=f.product_id JOIN chefs c ON c.id=p.chef_id WHERE f.user_id=? ORDER BY f.created_at DESC",
           [user.id],
@@ -569,13 +575,18 @@ async function dispatch(req: Request) {
   if (section === "vouchers" && method === "GET") {
     return {
       vouchers: await rows(
-        "SELECT v.id,v.code,v.title,v.min_subtotal,v.discount_amount,v.expires_at,c.name chef_name FROM vouchers v JOIN chefs c ON c.id=v.chef_id WHERE v.active=TRUE AND v.expires_at>? AND v.used_count<v.max_uses",
-        [sqlDate()],
+        "SELECT v.id,v.code,v.title,v.chef_id,v.min_subtotal,v.discount_amount,v.expires_at,c.name chef_name FROM vouchers v JOIN chefs c ON c.id=v.chef_id WHERE v.active=TRUE AND v.expires_at>? AND v.used_count<v.max_uses AND NOT EXISTS (SELECT 1 FROM voucher_redemptions vr WHERE vr.voucher_id=v.id AND vr.user_id=?)",
+        [sqlDate(),(await actor(false))?.id||""],
       ),
     };
   }
   if (section === "orders") {
     const user = (await actor())!;
+    if (action === "list" && method === "GET") return customerOrders(user,url.searchParams);
+    if (action === "attempt" && method === "GET") {
+      const key=z.string().uuid().parse(url.searchParams.get("key"));
+      return {id:(await rows<{id:string}>("SELECT id FROM orders WHERE user_id=? AND idempotency_key=?",[user.id,key]))[0]?.id||null};
+    }
     if (action === "quote" && method === "POST")
       return quoteOrder(
         user,
@@ -714,6 +725,10 @@ async function dispatch(req: Request) {
           null,
       };
     await requireRole("chef");
+    if (action === "workspace" && method === "GET")
+      return chefWorkOrders(user, url.searchParams);
+    if (action === "stock" && method === "POST")
+      return updateChefStock(user, await req.json());
     if (!action && method === "GET")
       return chefOverview(user, url.searchParams.get("date") || undefined);
     if (action === "schedules" && method === "GET")

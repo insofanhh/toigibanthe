@@ -82,6 +82,9 @@ export async function feed(
     productId?: string;
     chefId?: string;
     day?: CatalogDay;
+    sort?: "near" | "rating" | "price";
+    maxPrice?: number;
+    receiving?: "all" | "regular" | "preorder";
   } = {},
   at = new Date(),
 ): Promise<Feed> {
@@ -120,11 +123,23 @@ export async function feed(
     conditions.push("(p.name LIKE ? OR c.name LIKE ?)");
     values.push(`%${options.search}%`, `%${options.search}%`);
   }
+  if (options.receiving === "regular")
+    conditions.push("(sm.id IS NULL OR sm.opens_at<=clock.now_at)");
+  if (options.receiving === "preorder")
+    conditions.push("sm.opens_at>clock.now_at");
   if (options.favorite) conditions.push("f.user_id IS NOT NULL");
   if (options.sale)
     conditions.push(
       "ca.active=TRUE AND ca.starts_at<=clock.now_at AND ca.ends_at>clock.now_at AND m.sale_price>0 AND m.sale_price<p.price",
     );
+  const priceSQL =
+    "CASE WHEN ca.active=TRUE AND ca.starts_at<=clock.now_at AND ca.ends_at>clock.now_at AND m.sale_price>0 AND m.sale_price<p.price THEN m.sale_price ELSE p.price END";
+  const orderBy =
+    options.sort === "rating"
+      ? "(rating*rating_count)/(rating_count+10) DESC,distance,id"
+      : options.sort === "price"
+        ? "display_price,distance,id"
+        : "distance,id";
   const offset = options.offset || 0,
     limit = Math.min(options.limit || 60, 100);
   // Paginate distinct products first, then return every meal of those products.
@@ -136,6 +151,8 @@ export async function feed(
     c.rating chef_rating,c.rating_count chef_rating_count,c.completed_orders,
     6371*ACOS(LEAST(1,GREATEST(-1,COS(RADIANS(?))*COS(RADIANS(c.lat))*COS(RADIANS(c.lng)-RADIANS(?))+SIN(RADIANS(?))*SIN(RADIANS(c.lat))))) distance,
     (ca.active=TRUE AND ca.starts_at<=clock.now_at AND ca.ends_at>clock.now_at) campaign_active,
+    ${priceSQL} display_price,
+    CASE WHEN sm.id IS NULL OR sm.opens_at<=clock.now_at THEN 0 ELSE 1 END mode_rank,
     (f.user_id IS NOT NULL) liked
     FROM clock CROSS JOIN daily_menu m JOIN products p ON p.id=m.product_id JOIN kitchen_sessions k ON k.id=m.session_id
     JOIN chefs c ON c.id=p.chef_id JOIN users u ON u.id=c.user_id JOIN meal_settings ms ON ms.id=m.meal_id
@@ -143,9 +160,15 @@ export async function feed(
     LEFT JOIN campaigns ca ON ca.id=m.campaign_id LEFT JOIN favorites f ON f.product_id=p.id AND f.user_id=?
     WHERE ${conditions.join(" AND ")}
   ), nearby AS (SELECT * FROM candidates WHERE distance<=radius_km),
-  products_page AS (SELECT id,MIN(distance) distance FROM nearby GROUP BY id ORDER BY distance,id LIMIT ? OFFSET ?)
-  SELECT n.* FROM nearby n JOIN products_page page ON page.id=n.id ORDER BY page.distance,page.id,n.cutoff_at,n.menu_id`,
-    [...values, limit + 1, offset],
+  ranked AS (SELECT n.*,ROW_NUMBER() OVER (PARTITION BY id ORDER BY mode_rank,CASE WHEN mode_rank=0 THEN cutoff_at END,display_price,menu_id) preference FROM nearby n),
+  products_page AS (SELECT id,distance,ROW_NUMBER() OVER (ORDER BY ${orderBy}) page_rank FROM ranked WHERE preference=1 ${options.maxPrice ? "AND display_price<=?" : ""} ORDER BY ${orderBy} LIMIT ? OFFSET ?)
+  SELECT n.* FROM nearby n JOIN products_page page ON page.id=n.id ORDER BY page.page_rank,n.cutoff_at,n.menu_id`,
+    [
+      ...values,
+      ...(options.maxPrice ? [options.maxPrice] : []),
+      limit + 1,
+      offset,
+    ],
   );
   const slots = await deliverySlots(
     [...new Set(data.map((r) => r.schedule_id).filter(Boolean))] as string[],
@@ -299,4 +322,32 @@ export async function feed(
     hasMore,
     cursor: hasMore ? offset + limit : null,
   };
+}
+
+/** IDs only. Check every saved product independently of catalog pages. */
+export async function availableFavoriteIds(userId: string, location: Location) {
+  await ensurePreorderSchema();
+  await ensureAutomaticDeliverySlots();
+  const now = new Date(),
+    settings = await preorderSettings(),
+    scope = catalogScope("all", now, settings.enabled);
+  return (
+    await rows<{ id: string }>(
+      `WITH clock AS (SELECT CAST(? AS DATETIME(3)) now_at)
+    SELECT DISTINCT p.id FROM clock CROSS JOIN favorites f
+    JOIN products p ON p.id=f.product_id JOIN chefs c ON c.id=p.chef_id JOIN users u ON u.id=c.user_id
+    JOIN daily_menu m ON m.product_id=p.id JOIN kitchen_sessions k ON k.id=m.session_id
+    JOIN meal_settings ms ON ms.id=m.meal_id LEFT JOIN preorder_meals sm ON sm.session_id=k.id AND sm.meal_id=m.meal_id
+    WHERE f.user_id=? AND c.status='approved' AND u.active=TRUE AND p.active=TRUE AND ${AVAILABLE_MENU_SQL} AND ${scope.sql}
+    AND 6371*ACOS(LEAST(1,GREATEST(-1,COS(RADIANS(?))*COS(RADIANS(c.lat))*COS(RADIANS(c.lng)-RADIANS(?))+SIN(RADIANS(?))*SIN(RADIANS(c.lat)))))<=c.radius_km`,
+      [
+        sqlDate(now),
+        userId,
+        ...scope.values,
+        location.lat,
+        location.lng,
+        location.lat,
+      ],
+    )
+  ).map((p) => p.id);
 }

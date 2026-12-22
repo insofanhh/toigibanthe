@@ -170,28 +170,37 @@ export function AccountSettings() {
           {saving ? "Đang lưu…" : "Lưu thông tin"}
         </Button>
       </form>
-      <ChangePassword />
-      <PushSettings />
-      <section className="panel account-delete-section narrow">
-        <h2>Xóa tài khoản</h2>
-        <p>
-          {user.role === "admin"
-            ? "Tài khoản Admin không được tự xóa trong Cài đặt. Việc quản lý tài khoản Admin cần được thực hiện bởi một Admin khác trong mục Users."
-            : "Tài khoản sẽ ngừng hoạt động và bạn sẽ được đăng xuất. Lịch sử đơn hàng được giữ lại để đối soát."}
-        </p>
-        <Button
-          secondary
-          className="account-delete-button"
-          disabled={user.role === "admin" || saving || uploading || deleting}
-          onClick={() => {
-            if (user.role === "admin") return;
-            setDeleteError("");
-            dialog.current?.showModal();
-          }}
-        >
-          <Trash2 size={17} /> Xóa tài khoản
-        </Button>
-      </section>
+      <details className="user-disclosure">
+        <summary>Mật khẩu & bảo mật</summary>
+        <ChangePassword />
+      </details>
+      <details className="user-disclosure">
+        <summary>Thông báo trên thiết bị</summary>
+        <PushSettings />
+      </details>
+      <details className="user-disclosure user-danger">
+        <summary>Xóa tài khoản</summary>
+        <section className="panel account-delete-section narrow">
+          <h2>Xóa tài khoản</h2>
+          <p>
+            {user.role === "admin"
+              ? "Tài khoản Admin không được tự xóa trong Cài đặt. Việc quản lý tài khoản Admin cần được thực hiện bởi một Admin khác trong mục Users."
+              : "Tài khoản sẽ ngừng hoạt động và bạn sẽ được đăng xuất. Lịch sử đơn hàng được giữ lại để đối soát."}
+          </p>
+          <Button
+            secondary
+            className="account-delete-button"
+            disabled={user.role === "admin" || saving || uploading || deleting}
+            onClick={() => {
+              if (user.role === "admin") return;
+              setDeleteError("");
+              dialog.current?.showModal();
+            }}
+          >
+            <Trash2 size={17} /> Xóa tài khoản
+          </Button>
+        </section>
+      </details>
       <dialog
         ref={dialog}
         className="account-delete-dialog"

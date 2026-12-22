@@ -1,4 +1,5 @@
 "use client";
+import { ChefWorkspace } from "./chef-workspace";
 import { AppDateInput } from "./app-date-input";
 import { AppSelect } from "./app-select";
 import {
@@ -95,7 +96,7 @@ type UploadProps = {
   kind?: "image" | "document";
   onUploaded?: (url: string) => void;
 };
-function FileUpload({ kind = "image", onUploaded }: UploadProps) {
+export function FileUpload({ kind = "image", onUploaded }: UploadProps) {
   const label =
     kind === "image" ? "Ảnh món / banner" : "Tài liệu xác minh (riêng tư)";
   const { toast } = useApp(),
@@ -367,539 +368,16 @@ function Stats({ items }: { items: [string, string, string, string?][] }) {
     </div>
   );
 }
-const chefQueues = [
-  ["all", "Tất cả"],
-  ["active", "Đang xử lý"],
-  ["preorder", "Đặt trước"],
-  ["payment", "Chờ thanh toán / nhận đơn"],
-  ["upcoming", "Sắp chuẩn bị"],
-  ["preparing", "Đang chuẩn bị"],
-  ["delivering", "Đang giao"],
-  ["delivered", "Chờ khách xác nhận"],
-  ["history", "Lịch sử"],
-] as const;
 export function ChefDashboard() {
-  const { user, chef, revision, toast, refresh, serverDate, serverNow } =
-      useApp(),
-    params = useSearchParams(),
-    router = useRouter(),
-    tab = params.get("tab") || "overview",
-    orderFilter =
-      chefQueues.find(([key]) => key === params.get("filter"))?.[0] || "all",
-    menuDay = params.get("day") === "tomorrow" ? "tomorrow" : "today",
-    menuDate =
-      tab === "menu" && menuDay === "tomorrow"
-        ? shiftServiceDate(serverDate, 1)
-        : serverDate,
-    {
-      data: loadedData,
-      error,
-      reload,
-    } = useLoad(user?.role === "chef" ? "chef?date=" + menuDate : null, [
-      revision,
-    ]),
-    {
-      data: schedules,
-      error: schedulesError,
-      reload: reloadSchedules,
-    } = useLoad(
-      user?.role === "chef" && tab === "menu"
-        ? "chef/schedules?date=" + menuDate
-        : null,
-      [revision],
-    ),
-    {
-      data: orders,
-      error: ordersError,
-      loading: ordersLoading,
-    } = useLoad(
-      user?.role === "chef" &&
-        (tab === "overview" || (tab === "orders" && orderFilter === "all"))
-        ? "chef/orders"
-        : null,
-      [revision],
-    ),
-    {
-      data: activeOrders,
-      error: activeError,
-      loading: activeLoading,
-    } = useLoad(
-      user?.role === "chef" && tab === "orders" && orderFilter !== "all"
-        ? "chef/orders?filter=" + orderFilter
-        : null,
-      [revision],
-    ),
-    [productForm, setProductForm] = useState<any | null>(null),
-    [menuForm, setMenuForm] = useState<any | null>(null);
-  const lastChefData = useRef<{ id: string; value: any } | null>(null);
-  if (loadedData && user)
-    lastChefData.current = { id: user.id, value: loadedData };
-  const data =
-    loadedData ||
-    (lastChefData.current?.id === user?.id
-      ? lastChefData.current?.value
-      : null);
-  const menuReady = data?.date === menuDate;
-  const queueNav = useRef<HTMLElement>(null);
-  const hasChefData = Boolean(data);
-  useEffect(() => {
-    const nav = queueNav.current;
-    const current = nav?.querySelector<HTMLElement>('[aria-current="page"]');
-    if (nav && current && nav.scrollWidth > nav.clientWidth)
-      nav.scrollLeft +=
-        current.getBoundingClientRect().left -
-        nav.getBoundingClientRect().left -
-        (nav.clientWidth - current.offsetWidth) / 2;
-  }, [orderFilter, tab, hasChefData]);
-  const nextOpening = data?.session?.next_open;
-  useEffect(() => {
-    if (!menuReady || menuDay !== "today") return;
-    const update = () => {
-      reload();
-      if (tab === "menu") reloadSchedules();
-    };
-    const remaining = nextOpening
-      ? parseUTC(nextOpening).getTime() - serverNow()
-      : null;
-    const timer =
-      remaining !== null
-        ? setTimeout(update, Math.max(250, remaining + 100))
-        : undefined;
-    window.addEventListener("focus", update);
-    return () => {
-      clearTimeout(timer);
-      window.removeEventListener("focus", update);
-    };
-  }, [
-    nextOpening,
-    menuDay,
-    menuReady,
-    serverNow,
-    tab,
-    reload,
-    reloadSchedules,
-  ]);
-
-  if (!user) return <NeedLogin />;
-  if (user.role !== "chef")
-    return (
-      <Empty icon={ChefHat} title="Bạn chưa có bếp đang hoạt động">
-        <Link className="button" href="/chef/apply">
-          Xem hồ sơ / đăng ký bếp
-        </Link>
-      </Empty>
-    );
-  if (error && !data) return <Notice error>{error}</Notice>;
-  if (!data)
-    return (
-      <div className="loading">
-        <LoaderCircle className="spin" /> Đang tải bếp…
-      </div>
-    );
-  const c = data.chef;
-  const kitchenTitle =
-    data.session?.scheduled_open && !data.session?.manual_open
-      ? "Đang nhận theo lịch"
-      : data.session?.is_open
-        ? "Bếp hôm nay đang mở"
-        : data.session?.accepting_preorders && nextOpening
-          ? "Đang nhận đặt trước · Mở bán lúc " + deliveryTime(nextOpening)
-          : nextOpening
-            ? "Mở theo lịch lúc " + deliveryTime(nextOpening)
-            : "Bếp hôm nay đang đóng";
-  const kitchenHint =
-    data.session?.accepting_preorders && !data.session?.is_open
-      ? "Tạm dừng từng bữa để ngừng nhận đặt trước. Đơn đã nhận vẫn được giữ."
-      : data.session?.scheduled_open || nextOpening
-        ? "Đóng bếp sẽ tạm dừng các bữa đã đăng hôm nay. Đơn đã nhận vẫn được giữ."
-        : "Món có thể đặt khi bữa còn giờ nhận và còn suất.";
-  const displayedOrders =
-    (orderFilter !== "all" ? activeOrders?.orders : orders?.orders) || [];
-  const listLoading = orderFilter !== "all" ? activeLoading : ordersLoading;
-  const listError = orderFilter !== "all" ? activeError : ordersError;
-  function setTab(next: string) {
-    const query = new URLSearchParams(params.toString());
-    query.set("tab", next);
-    query.delete("filter");
-    router.push("/chef?" + query.toString(), { scroll: false });
-  }
-  async function run(path: string, body: unknown) {
-    try {
-      await post(path, body);
-      reload();
-      refresh();
-      toast("Đã lưu.");
-    } catch (e) {
-      toast((e as Error).message);
-    }
-  }
-  return (
-    <>
-      <PageTitle title={c.name} subtitle="Quản lý hoạt động bếp" />
-      {error && (
-        <Notice error>
-          Không thể đồng bộ dữ liệu mới. Bản nhập đang được giữ lại. {error}
-        </Notice>
-      )}
-      {c.status !== "approved" && (
-        <Notice error>
-          Bếp hiện chưa được phép nhận đơn. Kiểm tra thông báo hoặc liên hệ hỗ
-          trợ.
-        </Notice>
-      )}
-      <Tabs
-        tab={tab}
-        setTab={setTab}
-        items={[
-          ["overview", "Tổng quan", BarChart3],
-          ["orders", "Đơn hàng", ShoppingBag],
-          ["menu", "Thực đơn", CalendarDays],
-          ["products", "Sản phẩm", Utensils],
-          ["settings", "Cài đặt", Settings],
-        ]}
-      />
-      {tab === "overview" && (
-        <>
-          <Stats
-            items={[
-              [
-                "Đơn đang xử lý",
-                String(data.stats.active_orders || 0),
-                "Bao gồm đơn chờ thanh toán",
-                "/chef?tab=orders&filter=active",
-              ],
-              [
-                "Doanh số hoàn thành",
-                money(Number(data.stats.revenue || 0)),
-                "Tiền chuyển trực tiếp tới bếp",
-              ],
-              [
-                "Tổng đơn",
-                String(data.stats.orders_count || 0),
-                "Đơn của bếp trên hệ thống",
-              ],
-            ]}
-          />
-          <div className="panel toggle-row">
-            <div>
-              <strong>{kitchenTitle}</strong>
-              <small>{kitchenHint}</small>
-            </div>
-            <Button secondary onClick={() => setTab("menu")}>
-              Quản lý thực đơn
-            </Button>
-          </div>
-          <SectionTitle title="Đơn gần đây" />
-          {ordersError && <Notice error>{ordersError}</Notice>}
-          {!orders && !ordersError && <PageLoading label="Đang tải đơn…" />}
-          {orders?.orders.slice(0, 5).map((o: any) => (
-            <OrderCard key={o.id} order={o} chef />
-          ))}
-          {orders && !orders.orders.length && (
-            <Empty
-              title="Chưa có đơn"
-              body="Mở bếp và thêm món vào thực đơn hôm nay."
-            />
-          )}
-        </>
-      )}
-      {tab === "orders" && (
-        <>
-          <nav
-            ref={queueNav}
-            className="order-filters chef-queues"
-            aria-label="Lọc đơn hàng"
-          >
-            {chefQueues.map(([key, label]) => (
-              <Link
-                key={key}
-                href={
-                  "/chef?tab=orders" + (key === "all" ? "" : "&filter=" + key)
-                }
-                className={orderFilter === key ? "active" : ""}
-                aria-current={orderFilter === key ? "page" : undefined}
-                scroll={false}
-              >
-                {label}
-              </Link>
-            ))}
-          </nav>
-          <div style={{ marginTop: 18 }}>
-            {listError ? (
-              <Notice error>{listError}</Notice>
-            ) : listLoading &&
-              !(orderFilter !== "all" ? activeOrders : orders) ? (
-              <div className="loading">
-                <LoaderCircle className="spin" /> Đang tải đơn…
-              </div>
-            ) : displayedOrders.length ? (
-              displayedOrders.map((o: any) => (
-                <OrderCard key={o.id} order={o} chef />
-              ))
-            ) : (
-              <Empty
-                title={
-                  orderFilter === "active"
-                    ? "Không có đơn đang xử lý"
-                    : orderFilter === "all"
-                      ? "Bếp chưa có đơn"
-                      : "Chưa có đơn trong mục này"
-                }
-              />
-            )}
-          </div>
-        </>
-      )}
-      {tab === "products" && (
-        <>
-          <div className="dashboard-heading">
-            <h2>Danh sách món</h2>
-            <Button onClick={() => setProductForm({})}>
-              <Plus size={16} /> Thêm món
-            </Button>
-          </div>
-          {productForm && (
-            <ProductForm
-              initial={productForm}
-              onClose={() => setProductForm(null)}
-              onSave={() => {
-                setProductForm(null);
-                reload();
-              }}
-            />
-          )}
-          {data.products.map((p: any) => (
-            <div className="panel dashboard-product" key={p.id}>
-              <img src={p.image_url} alt={p.name} />
-              <div>
-                <h3>{p.name}</h3>
-                <p>
-                  <AnimatedValue>{money(p.price)}</AnimatedValue> ·{" "}
-                  {p.active ? "Đang sử dụng" : "Đã ẩn"}
-                </p>
-              </div>
-              <Button secondary onClick={() => setProductForm(p)}>
-                Chỉnh sửa
-              </Button>
-            </div>
-          ))}
-          {!data.products.length && (
-            <Empty
-              icon={Utensils}
-              title="Chưa có món"
-              body="Thêm sản phẩm để tạo thực đơn theo bữa."
-            />
-          )}
-        </>
-      )}
-      {tab === "menu" && (
-        <>
-          <div className="order-filters day-selector">
-            <Link
-              href="/chef?tab=menu&day=today"
-              className={menuDay === "today" ? "active" : ""}
-              scroll={false}
-            >
-              Hôm nay
-            </Link>
-            <Link
-              href="/chef?tab=menu&day=tomorrow"
-              className={menuDay === "tomorrow" ? "active" : ""}
-              scroll={false}
-            >
-              Ngày mai
-            </Link>
-          </div>
-          <p className="schedule-date">
-            Ngày phục vụ: <strong>{displayServiceDate(menuDate)}</strong>
-          </p>
-          {menuDay === "tomorrow" && (
-            <Button secondary onClick={() => void run("chef/menu-copy", {})}>
-              Sao chép món hôm nay vào bản nháp ngày mai
-            </Button>
-          )}
-          {menuDay === "today" && menuReady && (
-            <div className="panel toggle-row">
-              <div>
-                <strong>{kitchenTitle}</strong>
-                <small>{kitchenHint}</small>
-              </div>
-              <Button
-                secondary={Boolean(data.session?.is_open)}
-                onClick={() =>
-                  void run("chef/kitchen", { isOpen: !data.session?.is_open })
-                }
-              >
-                {data.session?.is_open ? "Đóng bếp" : "Mở bếp hôm nay"}
-              </Button>
-            </div>
-          )}
-          {!c.account_no && (
-            <Notice>
-              Nhập tài khoản ngân hàng trong Cài đặt trước khi mở bếp.
-            </Notice>
-          )}
-          {data.campaign && (
-            <Notice>
-              Sự kiện: {data.campaign.name}. Bạn có thể đặt giá sale cho món
-              trong thực đơn.
-            </Notice>
-          )}
-          <div className="dashboard-heading" style={{ marginTop: 22 }}>
-            <h2>Thực đơn theo bữa</h2>
-            <Button
-              disabled={!menuReady}
-              onClick={() =>
-                setMenuForm({ _formDate: menuDate, _formData: data })
-              }
-            >
-              <Plus size={16} /> Thêm món vào bữa
-            </Button>
-          </div>
-          {menuForm && (
-            <MenuForm
-              key={menuForm._formDate || menuDate}
-              viewDate={menuDate}
-              data={menuForm._formData || data}
-              initial={menuForm}
-              onClose={() => setMenuForm(null)}
-              onSave={() => {
-                setMenuForm(null);
-                reload();
-                refresh();
-              }}
-            />
-          )}
-          {schedulesError && <Notice error>{schedulesError}</Notice>}
-          {schedules?.date === menuDate && (
-            <ChefPreparationSummary
-              date={menuDate}
-              summary={schedules.summary}
-            />
-          )}
-          {!menuReady && (
-            <PageLoading label="Đang đồng bộ thực đơn ngày mới…" />
-          )}
-          {menuReady &&
-            data.meals.map((m: any) => (
-              <div className="panel" key={m.id}>
-                <div className="chef-meal-heading">
-                  <div>
-                    <h2>{m.name}</h2>
-                    <small className="muted">
-                      Hết nhận {m.cutoff_time}
-                      {m.day_offset ? " ngày kế tiếp" : ""}
-                    </small>
-                  </div>
-                  {!m.disabled &&
-                    data.menu.some((x: any) => x.meal_id === m.id) &&
-                    schedules?.date === menuDate && (
-                      <ChefMealPublication
-                        key={menuDate + m.id}
-                        date={menuDate}
-                        meal={m}
-                        schedule={schedules.schedules.find(
-                          (s: any) => s.meal_id === m.id,
-                        )}
-                        preorderAllowed={schedules.settings.enabled}
-                        onSaved={() => {
-                          reloadSchedules();
-                          reload();
-                        }}
-                      />
-                    )}
-                </div>
-                {data.menu
-                  .filter((x: any) => x.meal_id === m.id)
-                  .map((item: any) => (
-                    <div className="menu-item" key={item.id}>
-                      <div>
-                        <h3>{item.name}</h3>
-                        <p>
-                          Còn <AnimatedValue>{item.stock}</AnimatedValue> suất ·{" "}
-                          <AnimatedValue>
-                            {money(
-                              data.campaign?.id === item.campaign_id
-                                ? item.sale_price || item.price
-                                : item.price,
-                            )}
-                          </AnimatedValue>{" "}
-                          ·{" "}
-                          {m.disabled
-                            ? "Đã hết giờ nhận"
-                            : !item.stock
-                              ? "Hết suất"
-                              : !item.enabled || m.schedule_state === "paused"
-                                ? "Tạm ngưng"
-                                : m.schedule_state === "draft" ||
-                                    (!m.schedule_state &&
-                                      (menuDay === "tomorrow" ||
-                                        !data.session?.manual_open))
-                                  ? "Chưa mở bán"
-                                  : menuDay === "tomorrow"
-                                    ? m.preorder_enabled &&
-                                      schedules?.settings.enabled
-                                      ? "Nhận đặt trước"
-                                      : "Đã lên lịch"
-                                    : m.scheduled_open &&
-                                        parseUTC(m.scheduled_open).getTime() >
-                                          serverNow()
-                                      ? (m.preorder_enabled &&
-                                        schedules?.settings.enabled
-                                          ? "Nhận đặt trước · Mở lúc "
-                                          : "Mở lúc ") +
-                                        deliveryTime(m.scheduled_open)
-                                      : "Đang nhận"}
-                        </p>
-                      </div>
-                      <button
-                        className="text-button"
-                        onClick={() =>
-                          setMenuForm({
-                            ...item,
-                            _formDate: menuDate,
-                            _formData: data,
-                          })
-                        }
-                        disabled={m.disabled}
-                      >
-                        Điều chỉnh
-                      </button>
-                    </div>
-                  ))}
-                {!data.menu.some((x: any) => x.meal_id === m.id) && (
-                  <div className="quiet-empty">Chưa thêm món cho bữa này.</div>
-                )}
-              </div>
-            ))}
-        </>
-      )}
-      {tab === "settings" && (
-        <>
-          <BankSettings chef={c} onSave={reload} />
-          <SePaySettings />
-          <KitchenSettings key={c.id} chef={c} onSave={reload} />
-          <div className="panel form narrow">
-            <h2>Hồ sơ riêng tư</h2>
-            <FileUpload kind="document" onUploaded={() => reload()} />
-            {data.assets.map((a: any) => (
-              <a
-                className="text-button"
-                key={a.id}
-                href={"/api/files/" + a.id}
-                target="_blank"
-                rel="noreferrer"
-              >
-                {a.original_name}
-              </a>
-            ))}
-          </div>
-        </>
-      )}
-    </>
-  );
+  return <ChefWorkspace />;
 }
-function KitchenSettings({ chef, onSave }: { chef: any; onSave: () => void }) {
+export function KitchenSettings({
+  chef,
+  onSave,
+}: {
+  chef: any;
+  onSave: () => void;
+}) {
   const { toast, refresh } = useApp();
   const [location, setKitchenLocation] = useState<ResolvedLocation | null>({
     address: chef.address,
@@ -982,7 +460,7 @@ function SectionTitle({ title }: { title: string }) {
     </div>
   );
 }
-function ProductForm({
+export function ProductForm({
   initial,
   onClose,
   onSave,
@@ -1022,7 +500,7 @@ function ProductForm({
     }
   }
   return (
-    <form className="panel form narrow" onSubmit={save}>
+    <form className="panel form narrow" aria-busy={busy} onSubmit={save}>
       <div className="spread">
         <h2>{initial.id ? "Chỉnh sửa món" : "Thêm món"}</h2>
         <button type="button" className="text-button" onClick={onClose}>
@@ -1072,14 +550,17 @@ function ProductForm({
           style={{ width: 100, height: 75, borderRadius: 8 }}
         />
       )}
-      <Field label="URL ảnh đã tải lên">
-        <input
-          value={image}
-          onChange={(e) => setImage(e.target.value)}
-          placeholder="https://…public.blob.vercel-storage.com/…"
-          required
-        />
-      </Field>
+      <details className="chef-image-advanced">
+        <summary>Nhập đường dẫn ảnh</summary>
+        <Field label="Đường dẫn ảnh">
+          <input
+            value={image}
+            onChange={(e) => setImage(e.target.value)}
+            placeholder="https://…"
+          />
+        </Field>
+      </details>
+      {!image && <Notice>Chọn ảnh cho món trước khi lưu.</Notice>}
       <label className="label-checkbox">
         <input
           type="checkbox"
@@ -1089,13 +570,13 @@ function ProductForm({
         Cho phép dùng món trong thực đơn
       </label>
       {error && <Notice error>{error}</Notice>}
-      <Button disabled={busy} type="submit">
+      <Button disabled={busy || !image} type="submit">
         Lưu món
       </Button>
     </form>
   );
 }
-function MenuForm({
+export function MenuForm({
   data,
   initial,
   onClose,
@@ -1186,7 +667,11 @@ function MenuForm({
     }
   }
   return (
-    <form className="panel form narrow menu-product-form" onSubmit={save}>
+    <form
+      className="panel form narrow menu-product-form"
+      aria-busy={busy}
+      onSubmit={save}
+    >
       <p className="schedule-date">
         Ngày phục vụ: <strong>{displayServiceDate(data.date)}</strong>
       </p>
@@ -1325,7 +810,7 @@ function MenuForm({
           </label>
           <p className="muted small">
             Thêm món vào các bữa tương ứng của ngày mai và tự đăng nhận đặt
-            trước. Số suất ngày mai được tạo riêng theo số suất vừa nhập; món đã
+            trước. Số suất ngày mai được tạo riêng theo số suất vừa nhập. Món đã
             có ngày mai giữ nguyên số suất và giá.
           </p>
         </div>
@@ -1342,12 +827,22 @@ function MenuForm({
           )
         }
       >
-        {busy ? "Đang lưu…" : `Lưu vào ${selected.length} bữa`}
+        {busy
+          ? "Đang lưu…"
+          : allowPreorderTomorrow
+            ? "Lưu và đăng ngày mai"
+            : `Lưu vào ${selected.length} bữa`}
       </Button>
     </form>
   );
 }
-function BankSettings({ chef, onSave }: { chef: any; onSave: () => void }) {
+export function BankSettings({
+  chef,
+  onSave,
+}: {
+  chef: any;
+  onSave: () => void;
+}) {
   const { data } = useLoad("banks"),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);

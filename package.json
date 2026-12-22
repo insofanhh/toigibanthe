@@ -33,6 +33,8 @@
     "test:chef-applications": "tsx --env-file=.env.local tests/admin-chef-application-alerts.integration.ts",
     "test:chef-access": "tsx --env-file=.env.local tests/admin-chef-access.integration.ts",
     "test:chefs": "tsx --env-file=.env.local tests/admin-chefs.integration.ts",
+    "test:customer-workspace": "tsx --env-file=.env.local tests/customer-workspace.integration.ts",
+    "test:chef-workspace": "tsx --env-file=.env.local tests/chef-workspace.integration.ts",
     "test:products": "tsx --env-file=.env.local tests/admin-products.integration.ts",
     "test:orders": "tsx --env-file=.env.local tests/admin-orders.integration.ts",
     "test:delivery-reminders": "tsx --env-file=.env.local tests/delivery-reminders.integration.ts",

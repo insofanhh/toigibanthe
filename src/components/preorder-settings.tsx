@@ -115,7 +115,7 @@ export function ChefPreparationSummary({
             {deliveryTime(r.starts_at)}–{deliveryTime(r.ends_at)} · {r.name}
           </strong>
           <small>
-            {MEAL_NAMES[r.meal_id]} · Đã bán {r.quantity} suất
+            {MEAL_NAMES[r.meal_id]} · Đã đặt {r.quantity} suất
           </small>
           <span>
             Chờ nhận {r.waiting} · Cần nấu {r.ready} · Đang nấu {r.cooking}

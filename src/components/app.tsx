@@ -1,4 +1,12 @@
 "use client";
+import { VoucherChoice } from "./voucher-choice";
+import { UserSheet } from "./user-sheet";
+import { CustomerCart } from "./customer-cart";
+import { CustomerOrderDetail } from "./customer-order-detail";
+import { CustomerNotifications } from "./customer-notifications";
+import { CustomerProfile } from "./customer-profile";
+import { CustomerOrders } from "./customer-orders";
+import { CustomerFavorites } from "./customer-favorites";
 import { cartGroups, maxPortions, type CartLine } from "@/lib/cart";
 import { earliestAction, orderTiming } from "@/lib/order-timing";
 import { AppSelect } from "./app-select";
@@ -71,6 +79,8 @@ import {
   Eye,
   EyeOff,
   Phone,
+  CalendarDays,
+  SlidersHorizontal,
 } from "lucide-react";
 import { useApp, request, post } from "./providers";
 import { analyticsContext, trackEvent } from "@/lib/analytics-client";
@@ -83,6 +93,8 @@ import {
 import { AddressPicker } from "./address-picker";
 import { OrderReorder, HistoryReorder } from "./order-reorder";
 import { OrderProgress } from "./order-progress";
+import { ChefOrderDetail } from "./chef-order-detail";
+import { ChefRefundAlert } from "./chef-orders";
 import { DishReviews } from "./dish-reviews";
 import { ChefReviews } from "./chef-reviews";
 import { AccountSettings } from "./account-settings";
@@ -603,16 +615,18 @@ export function App({ pathname: path }: { pathname: string }) {
   else if (path === "/chefs/map") content = <ChefMapPage />;
   else if (path === "/chefs" || path.startsWith("/chefs/"))
     content = <Chefs id={path.split("/")[2]} />;
-  else if (path === "/orders") content = <Orders />;
+  else if (path === "/orders") content = <CustomerOrders />;
   else if (path.startsWith("/orders/"))
     content = <OrderDetail id={path.split("/")[2]} />;
-  else if (path === "/favorites") content = <Favorites />;
-  else if (path === "/notifications") content = <Notifications />;
-  else if (path === "/me") content = <Profile />;
+  else if (path === "/favorites") content = <CustomerFavorites />;
+  else if (path === "/notifications")
+    content =
+      user?.role === "chef" ? <Notifications /> : <CustomerNotifications />;
+  else if (path === "/me") content = <CustomerProfile />;
   else if (path === "/me/addresses") content = <Addresses />;
   else if (path === "/me/vouchers") content = <Vouchers />;
   else if (path === "/me/settings") content = <ProfileSettings />;
-  else if (path === "/cart") content = <Cart />;
+  else if (path === "/cart") content = <CustomerCart />;
   else if (path === "/checkout") content = <Checkout />;
   else if (path === "/login") content = <Login />;
   else if (path === "/reset-password") content = <PasswordResetPage />;
@@ -660,22 +674,36 @@ export function App({ pathname: path }: { pathname: string }) {
     <>
       {path === "/" && <Header />}
       <main
+        data-page={
+          path === "/chef" || path === "/admin"
+            ? undefined
+            : path.startsWith("/orders/")
+              ? "order-detail"
+              : path.startsWith("/dishes/")
+                ? "dish-detail"
+                : path.slice(1) || "home"
+        }
         className={`main ${path === "/admin" || path === "/chef" ? "dashboard-main" : ""} ${path === "/admin" ? "admin-main" : ""}`}
       >
         <PageMotion pageKey={path}>{content}</PageMotion>
       </main>
       <CartDock path={path} />
-      <Nav path={path} />
+      {!["/checkout", "/cart", "/login", "/reset-password"].includes(path) && (
+        <Nav path={path} />
+      )}
       <LocationSheet />
       {path === "/" && <HomePopups />}
     </>
   );
 }
-function feedPath(location: ReturnType<typeof useApp>["location"], extra = "") {
+export function feedPath(
+  location: ReturnType<typeof useApp>["location"],
+  extra = "",
+) {
   const p = location || fallbackLocation;
   return `catalog?lat=${p.lat}&lng=${p.lng}${extra}`;
 }
-function LoadingCards() {
+export function LoadingCards() {
   return (
     <div className="dish-grid">
       {Array.from({ length: 4 }, (_, i) => (
@@ -894,10 +922,22 @@ export function DishCard({
           <span className="dot">·</span>
           <span>
             {availability.preorder && !availability.regular ? (
-              availability.dayLabel
+              (() => {
+                const starts = liveOptions
+                  ?.filter((o) => o.mode === "PREORDER")
+                  .flatMap((o) =>
+                    o.slots
+                      .filter((s) => deliverySlotAvailable(s, serverNow()))
+                      .map((s) => s.startsAt),
+                  )
+                  .sort()[0];
+                return starts
+                  ? "Từ " + deliveryTime(starts)
+                  : availability.dayLabel;
+              })()
             ) : (
               <>
-                <AnimatedValue>{dish.prepMinutes}</AnimatedValue> phút
+                Nấu <AnimatedValue>{dish.prepMinutes}</AnimatedValue> phút
               </>
             )}
           </span>
@@ -926,7 +966,11 @@ export function DishCard({
             }}
             aria-label={availability.action + " " + dish.name}
           >
-            <Plus size={18} />
+            {availability.regular ? (
+              <Plus size={18} />
+            ) : (
+              <CalendarDays size={18} />
+            )}
           </button>
         </div>
       </div>
@@ -977,6 +1021,9 @@ function Home() {
   useCatalogClock(data, reload);
   const recommended = data
     ? [...data.dishes]
+        .filter(
+          (d) => !data.dishes.slice(0, 10).some((first) => first.id === d.id),
+        )
         .sort(
           (a, b) =>
             (b.rating * b.ratingCount) / (b.ratingCount + 10) -
@@ -1068,7 +1115,7 @@ function Home() {
               <Meals meals={data.meals} />
               <Section
                 title="Gần bạn"
-                subtitle="Món đang bán và nhận đặt trước trong khu vực"
+
                 href="/nearby"
               >
                 {data.dishes.length ? (
@@ -1104,7 +1151,7 @@ function Home() {
               {recommended.length > 0 && (
                 <Section
                   title="Nên thử"
-                  subtitle="Được đánh giá tốt từ những đơn đã hoàn thành"
+
                   href="/recommended"
                 >
                   <div className="dish-scroll">
@@ -1117,7 +1164,7 @@ function Home() {
               {data.chefs.length > 0 && (
                 <Section
                   title="Gợi ý chef"
-                  subtitle="Các bếp đang nhận đơn gần khu vực của bạn"
+
                   href="/chefs"
                 >
                   <ChefCards
@@ -1137,24 +1184,32 @@ function Home() {
     </>
   );
 }
+const catalogPages = new Map<
+  string,
+  { signature: string; dishes: Dish[]; cursor: number | null }
+>();
 function DishList({ path }: { path: string }) {
   const params = useSearchParams(),
-    { location, revision } = useApp(),
-    [sort, setSort] = useState("near"),
-    [maxPrice, setMaxPrice] = useState(""),
+    { location, revision, user } = useApp(),
+    [filtersOpen, setFiltersOpen] = useState(false),
     [all, setAll] = useState<Dish[]>([]),
     [source, setSource] = useState<Feed | null>(null),
     [cursor, setCursor] = useState<number | null>(null),
     [more, setMore] = useState(false),
     [moreError, setMoreError] = useState("");
   const pagination = useRef<AbortController | null>(null);
+  const sort =
+      params.get("sort") || (path === "/recommended" ? "rating" : "near"),
+    maxPrice = params.get("maxPrice") || "",
+    receiving = params.get("receiving") || "all";
   const meal = path.startsWith("/meal/") ? path.split("/")[2] : "",
     query = params.get("q") || "",
-    extra = `&limit=20${meal ? "&meal=" + meal : ""}${path === "/offers" ? "&sale=true" : ""}${query ? "&q=" + encodeURIComponent(query) : ""}`;
+    extra = `&sort=${sort}&receiving=${receiving}${maxPrice ? "&maxPrice=" + maxPrice : ""}&limit=20${meal ? "&meal=" + meal : ""}${path === "/offers" ? "&sale=true" : ""}${query ? "&q=" + encodeURIComponent(query) : ""}`;
   const { data, error, loading, reload } = useLoad<Feed>(
     feedPath(location, extra),
     [revision],
   );
+  const catalogKey = (user?.id || "guest") + ":" + feedPath(location, extra);
   useCatalogClock(data, reload);
   useEffect(() => {
     pagination.current?.abort();
@@ -1164,11 +1219,20 @@ function DishList({ path }: { path: string }) {
   }, [location?.lat, location?.lng, extra]);
   useEffect(() => {
     if (data) {
-      setAll(data.dishes);
-      setCursor(data.cursor);
+      const signature = JSON.stringify(data.dishes),
+        cached = catalogPages.get(catalogKey);
+      const snapshot =
+        cached?.signature === signature
+          ? cached
+          : { signature, dishes: data.dishes, cursor: data.cursor };
+      catalogPages.set(catalogKey, snapshot);
+      if (catalogPages.size > 20)
+        catalogPages.delete(catalogPages.keys().next().value!);
+      setAll(snapshot.dishes);
+      setCursor(snapshot.cursor);
       setSource(data);
     }
-  }, [data]);
+  }, [data, catalogKey]);
   const loadMore = useCallback(async () => {
     if (cursor === null || more) return;
     const controller = new AbortController();
@@ -1181,9 +1245,15 @@ function DishList({ path }: { path: string }) {
         { signal: controller.signal },
       );
       if (controller.signal.aborted) return;
-      setAll((old) => [
-        ...new Map([...old, ...d.dishes].map((d) => [d.id, d])).values(),
-      ]);
+      setAll((old) => {
+        const dishes = [
+          ...new Map([...old, ...d.dishes].map((d) => [d.id, d])).values(),
+        ];
+        const cached = catalogPages.get(catalogKey);
+        if (cached)
+          catalogPages.set(catalogKey, { ...cached, dishes, cursor: d.cursor });
+        return dishes;
+      });
       setCursor(d.cursor);
       setMoreError("");
     } catch (e) {
@@ -1191,7 +1261,7 @@ function DishList({ path }: { path: string }) {
     } finally {
       if (!controller.signal.aborted) setMore(false);
     }
-  }, [cursor, more, location, extra]);
+  }, [cursor, more, location, extra, catalogKey]);
   useEffect(() => {
     if (cursor === null || moreError) return;
     const node = document.getElementById("load-more");
@@ -1214,17 +1284,7 @@ function DishList({ path }: { path: string }) {
         : path === "/search"
           ? "Tìm món"
           : "Gần bạn";
-  const list = (source === data ? all : data?.dishes || [])
-    .slice()
-    .filter((d) => !maxPrice || d.price <= Number(maxPrice))
-    .sort((a, b) =>
-      sort === "price"
-        ? a.price - b.price
-        : sort === "rating" || path === "/recommended"
-          ? (b.rating * b.ratingCount) / (b.ratingCount + 10) -
-            (a.rating * a.ratingCount) / (a.ratingCount + 10)
-          : a.distance - b.distance,
-    );
+  const list = source === data ? all : data?.dishes || [];
   return (
     <>
       <PageTitle
@@ -1237,30 +1297,81 @@ function DishList({ path }: { path: string }) {
         back
       />
       <SearchBox initial={query} />
-      <div className="filter-row">
-        <AppSelect
-          aria-label="Sắp xếp"
-          value={sort}
-          onChange={(e) => setSort(e.target.value)}
+      <div className="user-filter-row">
+        <button
+          className="button secondary"
+          onClick={() => setFiltersOpen(true)}
         >
-          <option value="near">Gần nhất</option>
-          <option value="rating">Đánh giá tốt</option>
-          <option value="price">Giá thấp trước</option>
-        </AppSelect>
-        <AppSelect
-          aria-label="Mức giá"
-          value={maxPrice}
-          onChange={(e) => setMaxPrice(e.target.value)}
-        >
-          <option value="">Tất cả mức giá</option>
-          <option value="35000">Dưới 35.000đ</option>
-          <option value="50000">Dưới 50.000đ</option>
-          <option value="70000">Dưới 70.000đ</option>
-        </AppSelect>
+          <SlidersHorizontal size={17} />
+          Lọc
+          {(maxPrice || receiving !== "all" || sort !== "near") && (
+            <span className="user-filter-dot" />
+          )}
+        </button>
         <span>
-          <AnimatedValue>{list.length}</AnimatedValue> món đã tải
+          {sort === "rating"
+            ? "Đánh giá tốt"
+            : sort === "price"
+              ? "Giá thấp trước"
+              : "Gần nhất"}
+          {maxPrice ? " · Đến " + money(Number(maxPrice)) : ""}
+          {receiving !== "all"
+            ? " · " + (receiving === "regular" ? "Giao ngay" : "Đặt trước")
+            : ""}
         </span>
+        {(maxPrice || receiving !== "all") && (
+          <Link href={path + (query ? "?q=" + encodeURIComponent(query) : "")}>
+            Xóa lọc
+          </Link>
+        )}
       </div>
+      {filtersOpen && (
+        <UserSheet title="Lọc món" onClose={() => setFiltersOpen(false)}>
+          <form
+            className="form user-sheet-content"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const form = new FormData(e.currentTarget),
+                url = new URL(window.location.href);
+              for (const k of ["sort", "maxPrice", "receiving"]) {
+                const v = String(form.get(k) || "");
+                if (v) url.searchParams.set(k, v);
+                else url.searchParams.delete(k);
+              }
+              window.history.replaceState(null, "", url.pathname + url.search);
+              setFiltersOpen(false);
+            }}
+          >
+            <Field label="Sắp xếp">
+              <AppSelect name="sort" defaultValue={sort} aria-label="Sắp xếp">
+                <option value="near">Gần nhất</option>
+                <option value="rating">Đánh giá tốt</option>
+                <option value="price">Giá thấp trước</option>
+              </AppSelect>
+            </Field>
+            <Field label="Mức giá">
+              <AppSelect
+                name="maxPrice"
+                defaultValue={maxPrice}
+                aria-label="Mức giá"
+              >
+                <option value="">Tất cả mức giá</option>
+                <option value="35000">Đến 35.000đ</option>
+                <option value="50000">Đến 50.000đ</option>
+                <option value="70000">Đến 70.000đ</option>
+              </AppSelect>
+            </Field>
+            <Field label="Thời điểm nhận">
+              <AppSelect name="receiving" defaultValue={receiving}>
+                <option value="all">Tất cả</option>
+                <option value="regular">Giao ngay</option>
+                <option value="preorder">Đặt trước</option>
+              </AppSelect>
+            </Field>
+            <Button type="submit">Áp dụng</Button>
+          </form>
+        </UserSheet>
+      )}
       {error ? (
         <Notice error>{error}</Notice>
       ) : loading && !data ? (
@@ -1275,7 +1386,11 @@ function DishList({ path }: { path: string }) {
         <Empty
           title="Chưa tìm thấy món phù hợp"
           body="Thử đổi từ khóa, mức giá hoặc địa chỉ."
-        />
+        >
+          <Link href={path} className="button secondary">
+            Xóa bộ lọc
+          </Link>
+        </Empty>
       )}
       <div id="load-more" className="list-end">
         {more ? (
@@ -1411,14 +1526,7 @@ function DishDetail({ id }: { id: string }) {
           </div>
           <h3>Thành phần & lưu ý</h3>
           <p>{d.ingredients || "Liên hệ bếp nếu bạn có dị ứng thực phẩm."}</p>
-          {d.serviceDate && <ScheduleSummary dish={d} />}
-          {d.options && (
-            <p className="dish-meal-labels">
-              {[...new Set(d.options.map((o) => MEAL_NAMES[o.meal]))].join(
-                " · ",
-              )}
-            </p>
-          )}
+
           <div className="dish-order-actions">
             {current && (
               <Button
@@ -1431,7 +1539,7 @@ function DishDetail({ id }: { id: string }) {
                   if (available) add(available);
                 }}
               >
-                <Plus size={18} /> Thêm vào giỏ · Hôm nay
+                <Plus size={18} /> Thêm vào giỏ · {money(current.price)}
               </Button>
             )}
             {hasPreorder && (
@@ -1439,7 +1547,7 @@ function DishDetail({ id }: { id: string }) {
                 secondary={Boolean(current)}
                 onClick={() => setChoosing(true)}
               >
-                <Clock size={18} /> {preorderLabel}
+                <CalendarDays size={18} /> {preorderLabel}
               </Button>
             )}
           </div>
@@ -1463,19 +1571,33 @@ function Chefs({ id }: { id?: string }) {
       ),
     ),
     { data: profile } = useLoad(id ? "chefs/" + id : null);
-  if (error) return <Notice error>{error}</Notice>;
-  if (!data) return <LoadingCards />;
+  const { data: mapFeed, error: mapError } = useLoad<{ chefs: Feed["chefs"] }>(
+    !id
+      ? "catalog/chefs-map?lat=" +
+          (location?.lat ?? fallbackLocation.lat) +
+          "&lng=" +
+          (location?.lng ?? fallbackLocation.lng)
+      : null,
+  );
   if (!id)
     return (
       <>
         <PageTitle title="Các bếp gần bạn" back />
-        <ChefCards chefs={data.chefs} />
+        {mapError ? (
+          <Notice error>{mapError}</Notice>
+        ) : mapFeed ? (
+          <ChefCards chefs={mapFeed.chefs} />
+        ) : (
+          <LoadingCards />
+        )}
       </>
     );
+  if (error) return <Notice error>{error}</Notice>;
+  if (!data) return <LoadingCards />;
   const c = profile?.chef;
   return (
     <>
-      <PageTitle title={c?.name || "Thông tin bếp"} back />
+      <PageTitle title="Thông tin bếp" back />
       {c && (
         <div className="chef-profile panel">
           <img src={c.avatar_url || "/icon.svg"} alt={c.name} />
@@ -1517,156 +1639,21 @@ function Chefs({ id }: { id?: string }) {
   );
 }
 export function NeedLogin() {
+  const params = useSearchParams();
+  const next =
+    typeof window === "undefined"
+      ? "/me"
+      : window.location.pathname + (params.size ? "?" + params.toString() : "");
   return (
     <Empty
       icon={UserRound}
       title="Đăng nhập để tiếp tục"
       body="Lưu món yêu thích, đặt đơn và nhận thông báo của bạn."
     >
-      <Link href="/login" className="button">
+      <Link href={"/login?next=" + encodeURIComponent(next)} className="button">
         Đăng nhập
       </Link>
     </Empty>
-  );
-}
-function Favorites() {
-  const { user, location, revision, refresh, toast } = useApp(),
-    { data, error } = useLoad(user ? "favorites" : null, [revision]),
-    { data: available, error: availableError } = useLoad<Feed>(
-      feedPath(location, "&limit=100"),
-      [revision],
-    );
-  if (!user) return <NeedLogin />;
-  return (
-    <>
-      <PageTitle title="Món đã thích" subtitle="Những món bạn đã lưu lại" />
-      {error || availableError ? (
-        <Notice error>{error || availableError}</Notice>
-      ) : !data || (data.favorites.length > 0 && !available) ? (
-        <LoadingCards />
-      ) : data.favorites.length ? (
-        <div className="dish-grid">
-          {data.favorites.map((p: any, index: number) => {
-            const d = available?.dishes.find((d) => d.id === p.id);
-            return d ? (
-              <DishCard key={p.id} dish={d} eager={index < 2} />
-            ) : (
-              <article className="unavailable-card panel" key={p.id}>
-                <img src={p.image_url} alt={p.name} />
-                <h3>{p.name}</h3>
-                <p>{p.chef_name}</p>
-                <span className="status neutral">Hiện chưa nhận đặt</span>
-                <button
-                  className="text-button"
-                  onClick={async () => {
-                    try {
-                      await post("favorites", {
-                        productId: p.id,
-                        liked: false,
-                      });
-                      refresh();
-                    } catch (e) {
-                      toast((e as Error).message);
-                    }
-                  }}
-                >
-                  Bỏ thích
-                </button>
-              </article>
-            );
-          })}
-        </div>
-      ) : (
-        <Empty
-          icon={Heart}
-          title="Bạn chưa lưu món nào"
-          body="Bấm biểu tượng trái tim trên món để lưu tại đây."
-        />
-      )}
-    </>
-  );
-}
-function Orders() {
-  const { user, revision, location, serverDate, serverNow } = useApp(),
-    { data, error } = useLoad(user ? "orders" : null, [revision]),
-    { data: feed } = useLoad<Feed>(feedPath(location, "&limit=20"), [revision]);
-  if (!user) return <NeedLogin />;
-  const now = serverNow();
-  const isUpcoming = (o: any) =>
-    o.was_preorder &&
-    (o.service_date > serverDate ||
-      (o.scheduled_opens_at && parseUTC(o.scheduled_opens_at).getTime() > now));
-  const upcoming =
-    data?.orders.filter(
-      (o: any) =>
-        isUpcoming(o) &&
-        !["COMPLETED", "CANCELLED", "EXPIRED", "REJECTED"].includes(o.status),
-    ) || [];
-  const current =
-      data?.orders.filter(
-        (o: any) =>
-          !["COMPLETED", "CANCELLED", "EXPIRED", "REJECTED"].includes(
-            o.status,
-          ) && !isUpcoming(o),
-      ) || [],
-    history =
-      data?.orders.filter((o: any) =>
-        ["COMPLETED", "CANCELLED", "EXPIRED", "REJECTED"].includes(o.status),
-      ) || [];
-  return (
-    <>
-      <PageTitle title="Đơn hàng" />
-      {error && <Notice error>{error}</Notice>}
-      {(!upcoming.length || current.length > 0 || !data) && (
-        <Section title="Vừa đặt">
-          {!data ? (
-            error ? null : (
-              <PageLoading label="Đang tải đơn hàng…" />
-            )
-          ) : current.length ? (
-            current.map((o: any) => <OrderCard key={o.id} order={o} />)
-          ) : (
-            <Empty
-              title="Bạn chưa có đơn đang xử lý"
-              body="Các đơn vừa đặt sẽ xuất hiện tại đây."
-            />
-          )}
-        </Section>
-      )}
-      {upcoming.length > 0 && (
-        <Section
-          title={
-            <>
-              Đặt trước <span className="status">{upcoming.length}</span>
-            </>
-          }
-        >
-          {upcoming.map((o: any) => (
-            <OrderCard key={o.id} order={o} />
-          ))}
-        </Section>
-      )}
-      {history.length > 0 && (
-        <Section title="Lịch sử đơn">
-          {history.map((o: any) => (
-            <OrderCard
-              key={o.id}
-              order={o}
-              reorder={o.status === "COMPLETED" && o.user_id === user.id}
-            />
-          ))}
-        </Section>
-      )}
-      {feed && feed.dishes.length > 0 && (
-        <Section title="Có thể bạn đang đói!" href="/nearby">
-          <div className="dish-scroll">
-            {feed.dishes.map((d, index) => (
-              <DishCard key={d.id} dish={d} eager={index < 2} />
-            ))}
-          </div>
-        </Section>
-      )}
-    </>
   );
 }
 export function OrderCard({
@@ -1678,12 +1665,24 @@ export function OrderCard({
   chef?: boolean;
   reorder?: boolean;
 }) {
-  const { user, toast, refresh, serverDate } = useApp();
+  const { user, toast, refresh, serverDate, serverNow } = useApp();
+  const [clock, setClock] = useState(serverNow());
+  const receiptLock = useRef(false);
+  useEffect(() => {
+    if (o.status !== "PLACED") return;
+    const t = setInterval(() => setClock(serverNow()), 1000);
+    return () => clearInterval(t);
+  }, [o.status, serverNow]);
+  const seconds = Math.max(
+    0,
+    Math.floor((parseUTC(o.expires_at).getTime() - clock) / 1000),
+  );
   const [receiving, setReceiving] = useState(false);
   const canConfirmReceipt =
     !chef && user?.id === o.user_id && o.status === "DELIVERED";
   async function confirmReceipt() {
-    if (receiving) return;
+    if (receiptLock.current) return;
+    receiptLock.current = true;
     setReceiving(true);
     try {
       await post("orders/" + o.id + "/action", { action: "COMPLETED" });
@@ -1692,6 +1691,7 @@ export function OrderCard({
     } catch (e) {
       toast((e as Error).message);
     } finally {
+      receiptLock.current = false;
       setReceiving(false);
     }
   }
@@ -1725,10 +1725,7 @@ export function OrderCard({
             </span>
           )}
           <p>
-            #{o.code} ·{" "}
-            {new Date(o.created_at.replace(" ", "T") + "Z").toLocaleString(
-              "vi-VN",
-            )}
+            #{o.code} · {parseUTC(o.created_at).toLocaleDateString("vi-VN")}
           </p>
         </div>
         <div className="order-card-total">
@@ -1771,6 +1768,20 @@ export function OrderCard({
             </span>
           )}
         </div>
+        {!chef && o.status === "PLACED" && seconds > 0 && (
+          <Link className="button user-card-action" href={"/orders/" + o.id}>
+            Thanh toán · {Math.floor(seconds / 60)}:
+            {String(seconds % 60).padStart(2, "0")}
+          </Link>
+        )}
+        {!chef && o.status === "DELIVERING" && (
+          <Link
+            className="button secondary user-card-action"
+            href={"/orders/" + o.id + "?map=1"}
+          >
+            Xem tuyến
+          </Link>
+        )}
         {canConfirmReceipt && (
           <button
             type="button"
@@ -1798,7 +1809,7 @@ function Notifications() {
   const params = useSearchParams();
   const router = useRouter();
   const pushOpened = useRef("");
-  const tab = params.get("tab") === "order" ? "order" : "news";
+  const requestedTab = params.get("tab");
   function setTab(value: "news" | "order") {
     const url = new URL(window.location.href);
     url.searchParams.set("tab", value);
@@ -1807,6 +1818,19 @@ function Notifications() {
   const { user, revision, refresh, toast, markNotificationRead } = useApp(),
     { data, error } = useLoad(user ? "notifications" : null, [revision]),
     [marking, setMarking] = useState(false);
+  const chefNotifications = user?.role === "chef";
+  const tab =
+    requestedTab === "order"
+      ? "order"
+      : requestedTab === "news"
+        ? "news"
+        : chefNotifications
+          ? "order"
+          : "news";
+  const { data: chefAlerts } = useLoad(
+    chefNotifications ? "chef/workspace?filter=needs" : null,
+    [revision],
+  );
   useEffect(() => {
     const id = params.get("open");
     if (!id || !user || !data || pushOpened.current === id) return;
@@ -1841,7 +1865,11 @@ function Notifications() {
       .length,
   };
   return (
-    <>
+    <div
+      className={
+        chefNotifications ? "chef-workspace chef-notifications" : undefined
+      }
+    >
       <PageTitle title="Thông báo">
         <button
           className="text-button"
@@ -1861,7 +1889,11 @@ function Notifications() {
           Đánh dấu đã đọc
         </button>
       </PageTitle>
-      <Link href="/me/settings" className="text-button push-settings-link">
+      {chefNotifications && <ChefRefundAlert data={chefAlerts} />}
+      <Link
+        href={chefNotifications ? "/chef?tab=settings" : "/me/settings"}
+        className="text-button push-settings-link"
+      >
         <Bell size={15} />
         Cài đặt thông báo trên thiết bị
       </Link>
@@ -1952,10 +1984,10 @@ function Notifications() {
           Xem món đang giảm giá <ArrowRight size={14} />
         </Link>
       </Section>
-    </>
+    </div>
   );
 }
-function NotificationList({ list }: { list: any[] }) {
+export function NotificationList({ list }: { list: any[] }) {
   const { markNotificationRead, toast } = useApp();
   const router = useRouter();
   const opening = useRef(new Set<string>());
@@ -2000,87 +2032,6 @@ function NotificationList({ list }: { list: any[] }) {
     </div>
   ) : (
     <div className="quiet-empty">Chưa có thông báo.</div>
-  );
-}
-function Profile() {
-  const { user, chef, logout, toast } = useApp();
-  if (!user) return <NeedLogin />;
-  const items = [
-    ["/me/vouchers", "Voucher", Ticket],
-    ["/me/addresses", "Địa chỉ", MapPin],
-    ["/me/settings", "Cài đặt", Settings],
-    ["/help", "Trung tâm trợ giúp", HelpCircle],
-    ["/privacy", "Chính sách & bảo mật", ShieldCheck],
-  ] as const;
-  return (
-    <>
-      <PageTitle title="Tôi" />
-      <div className="profile-top panel">
-        <UserAvatar
-          name={user.name}
-          src={user.avatar_url}
-          className="profile-avatar"
-        />
-        <div>
-          <h2>{user.name}</h2>
-          <p>{user.email}</p>
-        </div>
-        <Link
-          href="/me/settings"
-          className="icon-button"
-          aria-label="Chỉnh sửa profile"
-        >
-          <Settings size={19} />
-        </Link>
-      </div>
-      {user.role === "admin" && (
-        <Link href="/admin" className="role-link">
-          <ShieldCheck size={22} />
-          <span>Quản trị hệ thống</span>
-          <ChevronRight size={18} />
-        </Link>
-      )}
-      <Link
-        href={chef?.status === "approved" ? "/chef" : "/chef/apply"}
-        className="role-link"
-      >
-        <ChefHat size={23} />
-        <span>
-          {chef?.status === "approved"
-            ? "Bếp của tôi"
-            : chef?.status === "pending"
-              ? "Hồ sơ bếp đang chờ duyệt"
-              : "Đăng ký mở bếp"}
-          <small>
-            {chef?.status === "approved"
-              ? "Thực đơn, đơn hàng và thống kê"
-              : "Gửi thông tin bếp để được xét duyệt"}
-          </small>
-        </span>
-        <ChevronRight size={18} />
-      </Link>
-      <div className="profile-menu panel">
-        {items.map(([href, label, Icon]) => (
-          <Link key={href} href={href}>
-            <Icon size={20} strokeWidth={1.5} />
-            <span>{label}</span>
-            <ChevronRight size={17} />
-          </Link>
-        ))}
-        <button
-          onClick={async () => {
-            try {
-              await logout();
-            } catch (error) {
-              toast((error as Error).message);
-            }
-          }}
-        >
-          <LogOut size={20} />
-          <span>Đăng xuất</span>
-        </button>
-      </div>
-    </>
   );
 }
 function ProfileSettings() {
@@ -2316,84 +2267,7 @@ function Login() {
     </div>
   );
 }
-function Cart() {
-  const { cart, clearCart } = useApp();
-  const groups = cartGroups(cart);
-  if (!cart.length)
-    return (
-      <Empty
-        title="Giỏ hàng chưa có món"
-        body="Chọn món từ thực đơn của một bếp để đặt."
-      >
-        <Link href="/" className="button">
-          Xem món
-        </Link>
-      </Empty>
-    );
-  return (
-    <>
-      <PageTitle title="Giỏ hàng" back />
-      {groups.size > 1 && (
-        <Notice>
-          Mỗi nhóm giao được đặt và thanh toán riêng. Các nhóm còn lại vẫn ở
-          trong giỏ.
-        </Notice>
-      )}
-      {Array.from(groups, ([id, lines]) => (
-        <section className="cart-group" key={id}>
-          <div className="spread">
-            <h2>{lines[0].dish.chefName}</h2>
-            <button className="text-button" onClick={() => clearCart(id)}>
-              {groups.size > 1 ? "Xóa nhóm" : "Xóa giỏ"}
-            </button>
-          </div>
-          <ScheduleSummary dish={lines[0].dish} />
-          <div className="checkout-grid">
-            <div className="panel">
-              {lines.map((line) => (
-                <div className="cart-item" key={line.dish.menuId}>
-                  <img src={line.dish.image} alt={line.dish.name} />
-                  <div>
-                    <h3>{line.dish.name}</h3>
-                    <p>{MEAL_NAMES[line.dish.meal]}</p>
-                    <strong>
-                      <AnimatedValue>{money(line.dish.price)}</AnimatedValue>
-                    </strong>
-                  </div>
-                  <PortionPicker line={line} />
-                </div>
-              ))}
-            </div>
-            <div className="panel summary">
-              <h2>Tạm tính</h2>
-              <div>
-                <span>Tiền món</span>
-                <strong>
-                  <AnimatedValue>
-                    {money(
-                      lines.reduce((a, x) => a + x.quantity * x.dish.price, 0),
-                    )}
-                  </AnimatedValue>
-                </strong>
-              </div>
-              <p>
-                Phí giao và voucher được xác định khi đặt đơn. Giá và số suất sẽ
-                được bếp kiểm tra lại.
-              </p>
-              <Link
-                href={"/checkout?group=" + encodeURIComponent(id)}
-                className="button"
-              >
-                Tiếp tục đặt món <ArrowRight size={17} />
-              </Link>
-            </div>
-          </div>
-        </section>
-      ))}
-    </>
-  );
-}
-function PortionPicker({
+export function PortionPicker({
   line,
   disabled = false,
 }: {
@@ -2478,6 +2352,9 @@ function CheckoutGroup({
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [key] = useState(() => crypto.randomUUID()),
+    [pendingAttempt, setPendingAttempt] = useState<any>(null),
+    [contactOpen, setContactOpen] = useState(false),
+    [priceAccepted, setPriceAccepted] = useState<number | null>(null),
     [voucher, setVoucher] = useState(""),
     [quote, setQuote] = useState<{
       items: { menuId: string; price: number; quantity: number }[];
@@ -2489,6 +2366,8 @@ function CheckoutGroup({
     [quoteBusy, setQuoteBusy] = useState(false),
     [quoteError, setQuoteError] = useState(""),
     [quoteRevision, setQuoteRevision] = useState(0);
+  const locked = useRef(false);
+  const attemptStorage = "tgbd-checkout:" + user?.id + ":" + groupId;
   const firstDish = cart[0]?.dish;
   const {
     data: book,
@@ -2577,11 +2456,12 @@ function CheckoutGroup({
   const itemsKey = JSON.stringify(
     cart.map((x) => ({ menuId: x.dish.menuId, quantity: x.quantity })),
   );
+  const quoteResponseKey = useRef("");
   useEffect(() => {
     if (user && cart.length)
       trackEvent("checkout", location, {
         meal: cart[0].dish.meal,
-        dedupe: "checkout",
+        dedupe: "checkout:" + groupId,
         role: user.role,
       });
   }, [user?.id, location, cart.length]);
@@ -2603,7 +2483,10 @@ function CheckoutGroup({
         voucher: voucher.trim().toUpperCase(),
       })
         .then((value) => {
-          if (!cancelled) setQuote(value);
+          if (!cancelled) {
+            quoteResponseKey.current = quoteInputKey;
+            setQuote(value);
+          }
         })
         .catch((e) => {
           if (!cancelled) setQuoteError(e.message);
@@ -2625,46 +2508,133 @@ function CheckoutGroup({
     mealOpened,
     voucher,
     quoteRevision,
+    revision,
   ]);
+  const finish = (id: string) => {
+    try {
+      sessionStorage.removeItem(attemptStorage);
+    } catch {}
+    clearCart(groupId);
+    router.push("/orders/" + id, { transitionTypes: ["page-forward"] });
+  };
+  useEffect(() => {
+    if (!user) return;
+    let active = true;
+    try {
+      const saved = sessionStorage.getItem(attemptStorage);
+      if (saved) {
+        const a = JSON.parse(saved);
+        setPendingAttempt(a);
+        request("orders/attempt?key=" + encodeURIComponent(a.idempotencyKey))
+          .then((r) => {
+            if (active && r.id) finish(r.id);
+          })
+          .catch(() => {});
+      }
+    } catch {}
+    return () => {
+      active = false;
+    };
+  }, [attemptStorage]);
+  const quoteInputKey = JSON.stringify([
+    itemsKey,
+    selectionKey,
+    location?.lat,
+    location?.lng,
+    voucher,
+  ]);
+  const lastQuoted = useRef<{ key: string; total: number } | null>(null);
+  const [changedTotal, setChangedTotal] = useState(false);
+  useEffect(() => {
+    if (quote && quoteResponseKey.current === quoteInputKey) {
+      if (
+        lastQuoted.current?.key === quoteInputKey &&
+        lastQuoted.current.total !== quote.total
+      )
+        setChangedTotal(true);
+      else if (lastQuoted.current?.key !== quoteInputKey) {
+        setChangedTotal(false);
+        setPriceAccepted(null);
+      }
+      lastQuoted.current = { key: quoteInputKey, total: quote.total };
+    }
+  }, [quote, quoteInputKey]);
+  const priceNotice = Boolean(
+    quote &&
+    (changedTotal ||
+      quote.items.some(
+        (i) =>
+          cart.find((l) => l.dish.menuId === i.menuId)?.dish.price !== i.price,
+      )),
+  );
+  const pricesChanged = priceNotice && priceAccepted !== quote?.total;
   if (!user) return <NeedLogin />;
   if (!cart.length) return <Empty title="Giỏ hàng chưa có món" />;
-  async function submit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    if (busy || awaitingContact || invalidDelivery || mealOpened) return;
-    if (!location || !quote || quoteBusy) {
-      setLocationOpen(true);
-      return;
-    }
-    const f = new FormData(e.currentTarget);
+  async function send(payload: any) {
+    if (locked.current) return;
+    locked.current = true;
     setBusy(true);
     setError("");
+    setPendingAttempt(payload);
     try {
-      const result = await post("orders", {
-        ...deliverySelection,
-        items: cart.map((x) => ({
-          menuId: x.dish.menuId,
-          quantity: x.quantity,
-        })),
-        ...location,
-        address: location.address,
-        recipient: f.get("recipient"),
-        phone: f.get("phone"),
-        note: f.get("note"),
-        voucher: voucher.trim().toUpperCase(),
-        expectedTotal: quote.total,
-        idempotencyKey: key,
-        analytics: analyticsContext(),
-      });
-      clearCart(groupId);
-      router.push("/orders/" + result.id, {
-        transitionTypes: ["page-forward"],
-      });
+      sessionStorage.setItem(attemptStorage, JSON.stringify(payload));
+    } catch {}
+    try {
+      const found = await request(
+        "orders/attempt?key=" + encodeURIComponent(payload.idempotencyKey),
+      );
+      if (found.id) {
+        finish(found.id);
+        return;
+      }
+      const result = await post("orders", payload);
+      finish(result.id);
     } catch (e) {
+      if (e instanceof ApiResponseError && e.status >= 400 && e.status < 500) {
+        try {
+          sessionStorage.removeItem(attemptStorage);
+        } catch {}
+        setPendingAttempt(null);
+      }
       setError((e as Error).message);
       setQuoteRevision((n) => n + 1);
     } finally {
+      locked.current = false;
       setBusy(false);
     }
+  }
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (pendingAttempt) {
+      void send(pendingAttempt);
+      return;
+    }
+    if (
+      locked.current ||
+      busy ||
+      awaitingContact ||
+      invalidDelivery ||
+      mealOpened ||
+      pricesChanged ||
+      !location ||
+      !quote ||
+      quoteBusy
+    )
+      return;
+    const f = new FormData(e.currentTarget);
+    void send({
+      ...deliverySelection,
+      items: cart.map((x) => ({ menuId: x.dish.menuId, quantity: x.quantity })),
+      ...location,
+      address: location.address,
+      recipient: f.get("recipient"),
+      phone: f.get("phone"),
+      note: f.get("note"),
+      voucher: voucher.trim().toUpperCase(),
+      expectedTotal: quote.total,
+      idempotencyKey: key,
+      analytics: analyticsContext(),
+    });
   }
   return (
     <>
@@ -2673,7 +2643,24 @@ function CheckoutGroup({
         subtitle={cart[0].dish.chefName}
         back
       />
-      <form onSubmit={submit} className="checkout-grid">
+      {pendingAttempt && !busy && (
+        <Notice>
+          Đang kiểm tra đơn vừa tạo. Nếu đã chuyển tiền, đừng chuyển lại.
+          <button
+            type="button"
+            className="text-button"
+            disabled={busy}
+            onClick={() => void send(pendingAttempt)}
+          >
+            Kiểm tra đơn vừa tạo
+          </button>
+        </Notice>
+      )}
+      <form
+        onSubmit={submit}
+        className="checkout-grid user-checkout"
+        aria-busy={busy}
+      >
         <div className="panel form">
           <h2>Thông tin giao hàng</h2>
           {mealOpened && (
@@ -2753,27 +2740,48 @@ function CheckoutGroup({
             {location?.address || "Chọn địa chỉ giao"}
             <ChevronRight size={17} />
           </button>
-          <div className="form-row">
-            <Field label="Người nhận">
-              <input
-                name="recipient"
-                value={recipient}
-                onChange={(e) =>
-                  setEdits({ ...manual, recipient: e.target.value })
-                }
-                required
-              />
-            </Field>
-            <Field label="Số điện thoại">
-              <input
-                name="phone"
-                value={phone}
-                onChange={(e) => setEdits({ ...manual, phone: e.target.value })}
-                inputMode="tel"
-                required
-              />
-            </Field>
-          </div>
+          <button
+            type="button"
+            className="user-contact-summary"
+            onClick={() => setContactOpen((v) => !v)}
+          >
+            <strong>
+              {recipient || "Thêm người nhận"} · {phone || "Thêm số điện thoại"}
+            </strong>
+            <span>
+              Sửa <ChevronDown size={16} />
+            </span>
+          </button>
+          {!contactOpen && recipient && phone ? (
+            <>
+              <input type="hidden" name="recipient" value={recipient} />
+              <input type="hidden" name="phone" value={phone} />
+            </>
+          ) : (
+            <div className="form-row user-contact-fields is-open">
+              <Field label="Người nhận">
+                <input
+                  name="recipient"
+                  value={recipient}
+                  onChange={(e) =>
+                    setEdits({ ...manual, recipient: e.target.value })
+                  }
+                  required
+                />
+              </Field>
+              <Field label="Số điện thoại">
+                <input
+                  name="phone"
+                  value={phone}
+                  onChange={(e) =>
+                    setEdits({ ...manual, phone: e.target.value })
+                  }
+                  inputMode="tel"
+                  required
+                />
+              </Field>
+            </div>
+          )}
           {bookError && location?.addressId && (
             <Notice error>
               Chưa tải được người nhận.{" "}
@@ -2786,21 +2794,25 @@ function CheckoutGroup({
               </button>
             </Notice>
           )}
-          <Field label="Ghi chú cho bếp">
-            <textarea
-              name="note"
-              placeholder="Khẩu vị hoặc lưu ý khi giao"
-              rows={2}
-            />
-          </Field>
-          <Field label="Mã voucher">
-            <input
-              name="voucher"
-              placeholder="Nhập mã nếu có"
-              value={voucher}
-              onChange={(e) => setVoucher(e.target.value)}
-            />
-          </Field>
+          <details className="user-disclosure">
+            <summary>Ghi chú cho bếp</summary>
+            <Field label="Ghi chú">
+              <textarea
+                name="note"
+                placeholder="Khẩu vị hoặc lưu ý khi giao"
+                rows={2}
+              />
+            </Field>
+          </details>
+          <VoucherChoice
+            chefId={firstDish.chefId}
+            subtotal={
+              quote?.subtotal ??
+              cart.reduce((s, l) => s + l.quantity * l.dish.price, 0)
+            }
+            value={voucher}
+            onChange={setVoucher}
+          />
           <Notice>
             Thanh toán bằng chuyển khoản tới tài khoản của bếp. Đơn cập nhật sau
             khi xác nhận tiền vào.
@@ -2808,6 +2820,15 @@ function CheckoutGroup({
         </div>
         <div className="panel summary">
           <h2>Đơn của bạn</h2>
+          <Link
+            href={"/cart?group=" + encodeURIComponent(groupId)}
+            className="text-button"
+          >
+            Xem giỏ ·{" "}
+            {allLines.length > cart.length
+              ? "Còn nhóm khác chưa đặt"
+              : "Sửa món"}
+          </Link>
           {cart.map((x) => (
             <div key={x.dish.menuId} className="checkout-line">
               <span>{x.dish.name}</span>
@@ -2873,26 +2894,53 @@ function CheckoutGroup({
               chọn lại món.
             </Notice>
           )}
-          <Button
-            type="submit"
-            disabled={
-              busy ||
-              awaitingContact ||
-              !location ||
-              !quote ||
-              quoteBusy ||
-              invalidDelivery ||
-              mealOpened
-            }
-          >
-            {busy ? (
-              <LoaderCircle size={17} className="spin" />
-            ) : firstDish?.mode === "PREORDER" ? (
-              "Đặt trước & thanh toán"
-            ) : (
-              "Tạo đơn & xem thanh toán"
-            )}
-          </Button>
+          {priceNotice && (
+            <Notice>
+              <label className="user-check">
+                <input
+                  type="checkbox"
+                  checked={priceAccepted === quote?.total}
+                  onChange={(e) =>
+                    setPriceAccepted(e.target.checked ? quote!.total : null)
+                  }
+                />
+                Giá đã thay đổi. Tôi đã kiểm tra tổng tiền{" "}
+                {quote && money(quote.total)}.
+              </label>
+            </Notice>
+          )}
+          <div className="user-bottom-action">
+            <div>
+              <small>
+                {firstDish.mode === "PREORDER" ? "Đặt trước" : "Giao ngay"} ·{" "}
+                {firstDish.serviceDate &&
+                  displayServiceDate(firstDish.serviceDate)}
+              </small>
+              <strong>{quote ? money(quote.total) : "Đang tính tổng…"}</strong>
+            </div>
+            <Button
+              type="submit"
+              disabled={
+                pricesChanged ||
+                Boolean(pendingAttempt) ||
+                busy ||
+                awaitingContact ||
+                !location ||
+                !quote ||
+                quoteBusy ||
+                invalidDelivery ||
+                mealOpened
+              }
+            >
+              {busy ? (
+                <LoaderCircle size={17} className="spin" />
+              ) : firstDish?.mode === "PREORDER" ? (
+                "Tạo đơn · " + money(quote?.total || 0)
+              ) : (
+                "Tạo đơn · " + money(quote?.total || 0)
+              )}
+            </Button>
+          </div>
           {!location && (
             <button
               type="button"
@@ -2908,577 +2956,34 @@ function CheckoutGroup({
   );
 }
 function OrderDetail({ id }: { id: string }) {
-  const { user, revision, toast, refresh, serverNow } = useApp(),
-    { data, error, reload } = useLoad(user ? "orders/" + id : null, [revision]),
-    [busy, setBusy] = useState(false),
-    [qr, setQr] = useState(""),
-    [qrError, setQrError] = useState(""),
-    [now, setNow] = useState(Date.now()),
-    [map, setMap] = useState(false);
-  useEffect(() => {
-    const t = setInterval(() => setNow(serverNow()), 1000);
-    return () => clearInterval(t);
-  }, [serverNow]);
-  const o = data?.order;
-  useEffect(() => {
-    let active = true;
-    setQr("");
-    setQrError("");
-    if (
-      o?.status === "PLACED" &&
-      o.user_id === user?.id &&
-      o.chef_user_id !== user?.id &&
-      user?.role !== "admin"
-    )
-      request("orders/" + id + "/qr")
-        .then((r) => {
-          if (active) setQr(r.qr);
-        })
-        .catch((e) => {
-          if (active) setQrError(e.message);
-        });
-    return () => {
-      active = false;
-    };
-  }, [
-    id,
-    o?.status,
-    o?.received_amount,
-    o?.user_id,
-    o?.chef_user_id,
-    user?.id,
-    user?.role,
+  const { user, revision } = useApp();
+  const { data, error, reload } = useLoad(user ? "orders/" + id : null, [
+    revision,
   ]);
-  useEffect(() => {
-    if (o?.status !== "PLACED") return;
-    const tick = () => {
-      if (document.visibilityState === "visible") reload();
-    };
-    const timer = setInterval(tick, 10000);
-    document.addEventListener("visibilitychange", tick);
-    return () => {
-      clearInterval(timer);
-      document.removeEventListener("visibilitychange", tick);
-    };
-  }, [o?.status, reload]);
   if (!user) return <NeedLogin />;
-  if (error) return <Notice error>{error}</Notice>;
-  if (!o)
-    return (
-      <div className="loading">
-        <LoaderCircle className="spin" /> Đang tải đơn…
-      </div>
+  if (!data?.order)
+    return error ? (
+      <Notice error>
+        {error}
+        <button onClick={reload}>Thử lại</button>
+      </Notice>
+    ) : (
+      <PageLoading label="Đang tải đơn…" />
     );
-  const chef = o.chef_user_id === user.id || user.role === "admin",
-    remaining = Math.max(
-      0,
-      Math.floor(
-        (new Date(o.expires_at.replace(" ", "T") + "Z").getTime() - now) / 1000,
-      ),
-    );
-  const timing = orderTiming(o);
-  const actionAt = earliestAction(o, ORDER_NEXT[o.status]);
-  const closed = ["CANCELLED", "REJECTED", "EXPIRED"].includes(o.status);
-  const unpaidClosed =
-    closed && ["PENDING", "EXPIRED"].includes(o.payment_status);
-  async function act(action: string, note = "") {
-    setBusy(true);
-    try {
-      const result = await post("orders/" + id + "/action", { action, note });
-      refresh();
-      reload();
-      toast(
-        result.refundRequested
-          ? "Đã gửi yêu cầu hoàn tiền cho bếp."
-          : "Đã cập nhật đơn.",
-      );
-    } catch (e) {
-      toast((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  }
+  const chef = data.order.chef_user_id === user.id || user.role === "admin";
   return (
     <>
-      <PageTitle title={"Đơn #" + o.code} subtitle={o.chef_name} back />
-      {o.service_date && (
-        <div className="schedule-summary">
-          <span>
-            {o.was_preorder ? "Đơn đặt trước" : "Lịch giao"} ·{" "}
-            {displayServiceDate(o.service_date)} ·{" "}
-            {MEAL_NAMES[o.meal_id as MealId]}
-          </span>
-          <span>
-            Khung giao dự kiến: {deliveryTime(o.delivery_starts_at)}–
-            {deliveryTime(o.delivery_ends_at)}
-          </span>
-          {o.was_preorder &&
-            ["PLACED", "PAID", "ACCEPTED"].includes(o.status) &&
-            o.cancel_before &&
-            parseUTC(o.cancel_before).getTime() > now && (
-              <span>
-                Hạn hủy: {deliveryTime(o.cancel_before)} ngày{" "}
-                {displayServiceDate(serviceDate(parseUTC(o.cancel_before)))}
-              </span>
-            )}
-        </div>
+      {error && (
+        <Notice error>
+          {error}
+          <button onClick={reload}>Thử lại</button>
+        </Notice>
       )}
-      <OrderProgress
-        key={id}
-        status={o.status}
-        events={data.events || []}
-        confirmedAt={o.payment_confirmed_at}
-      />
-      <div className="checkout-grid">
-        <div>
-          <div className="panel form">
-            <div className="spread">
-              <h2>{ORDER_LABELS[o.status]}</h2>
-              <span
-                className="status"
-                data-status={
-                  unpaidClosed
-                    ? o.status
-                    : o.payment_reported && o.payment_status === "PENDING"
-                      ? "PAYMENT_REPORTED"
-                      : o.payment_status
-                }
-              >
-                {unpaidClosed
-                  ? "Không cần thanh toán"
-                  : o.payment_status === "REFUNDED_MANUAL"
-                    ? "Đã hoàn tiền"
-                    : o.payment_status === "REFUND_PENDING"
-                      ? "Chờ hoàn tiền"
-                      : o.payment_status === "PAID_AUTO"
-                        ? "Đã thanh toán"
-                        : o.payment_status === "PAID_MANUAL"
-                          ? "Bếp đã xác nhận tiền"
-                          : o.payment_status === "PARTIAL"
-                            ? "Đã nhận một phần tiền"
-                            : o.payment_status === "PAYMENT_REVIEW"
-                              ? "Cần đối soát"
-                              : o.payment_reported
-                                ? "Khách đã báo chuyển"
-                                : "Chờ thanh toán"}
-              </span>
-            </div>
-            {o.status === "PLACED" && (
-              <>
-                <p className="muted">
-                  Thời gian chờ: {Math.floor(remaining / 60)}:
-                  {String(remaining % 60).padStart(2, "0")}. Không chuyển khoản
-                  sau khi đơn hết hạn.
-                </p>
-                {chef ? (
-                  <>
-                    {o.automatic_payment ? (
-                      <Notice>
-                        Hệ thống sẽ tự nhận đơn cho bếp khi SePay xác nhận đủ
-                        tiền.
-                      </Notice>
-                    ) : (
-                      <>
-                        <div className="payment-check">
-                          <span>
-                            Tiền cần nhận <strong>{money(o.total)}</strong>
-                          </span>
-                          <span>
-                            Nội dung <strong>{o.transfer_content}</strong>
-                          </span>
-                          <small>
-                            Kiểm tra tiền thực nhận trong ngân hàng trước khi
-                            xác nhận.
-                          </small>
-                        </div>
-                        <Button
-                          disabled={busy || !remaining}
-                          onClick={() => void act("ACCEPTED")}
-                        >
-                          Đã nhận đủ tiền & nhận đơn
-                        </Button>
-                      </>
-                    )}
-                    <Button
-                      secondary
-                      disabled={busy}
-                      onClick={() => {
-                        const reason = prompt("Lý do từ chối đơn:");
-                        if (reason) void act("REJECTED", reason);
-                      }}
-                    >
-                      Từ chối đơn
-                    </Button>
-                  </>
-                ) : (
-                  <>
-                    <div className="payment-qr">
-                      {qr ? (
-                        <img
-                          src={qr}
-                          alt="QR chuyển khoản cho đơn"
-                          onError={() => {
-                            setQrError(
-                              "Chưa tải được QR. Bạn có thể sao chép thông tin chuyển khoản bên dưới.",
-                            );
-                            setQr("");
-                          }}
-                        />
-                      ) : (
-                        <div className="qr-placeholder">
-                          <Wallet size={32} />
-                          <span>Thông tin chuyển khoản</span>
-                        </div>
-                      )}
-                      {qrError && <Notice error>{qrError}</Notice>}
-                      {qr && (
-                        <a href={qr + "&download=true"} className="text-button">
-                          <Download size={15} /> Tải QR
-                        </a>
-                      )}
-                    </div>
-                    {[
-                      ["Ngân hàng", o.bank_name],
-                      ["Chủ tài khoản", o.account_name],
-                      ["Số tài khoản", o.account_no],
-                      [
-                        "Số tiền",
-                        money(Math.max(0, o.total - Number(o.received_amount))),
-                      ],
-                      ["Nội dung", o.transfer_content],
-                    ].map(([label, value]) => (
-                      <div className="bank-row" key={label}>
-                        <small>{label}</small>
-                        <strong>
-                          {label === "Số tiền" ? (
-                            <AnimatedValue>{value}</AnimatedValue>
-                          ) : (
-                            value
-                          )}
-                        </strong>
-                        <button
-                          className="icon-button"
-                          aria-label={"Sao chép " + label}
-                          onClick={() => {
-                            navigator.clipboard.writeText(
-                              label === "Số tiền"
-                                ? String(
-                                    Math.max(
-                                      0,
-                                      o.total - Number(o.received_amount),
-                                    ),
-                                  )
-                                : value,
-                            );
-                            toast("Đã sao chép.");
-                          }}
-                        >
-                          <Copy size={15} />
-                        </button>
-                      </div>
-                    ))}
-                    {o.automatic_payment ? (
-                      <>
-                        <Notice>
-                          {o.payment_status === "PAYMENT_REVIEW"
-                            ? "Số tiền chuyển cần đối soát. Hãy liên hệ bếp, không chuyển thêm."
-                            : `Giữ nguyên nội dung ${o.transfer_content} và chuyển đúng số tiền hiển thị. Bếp sẽ tự động nhận đơn khi SePay xác nhận đủ tiền.`}
-                        </Notice>
-                        {Number(o.received_amount) > 0 && (
-                          <p className="muted">
-                            Đã nhận{" "}
-                            <AnimatedValue>
-                              {money(Number(o.received_amount))}
-                            </AnimatedValue>
-                            .{" "}
-                            <AnimatedValue>
-                              {o.payment_status !== "PAYMENT_REVIEW" &&
-                                `Còn thiếu ${money(Math.max(0, o.total - Number(o.received_amount)))}.`}
-                            </AnimatedValue>
-                          </p>
-                        )}
-                        <Button secondary onClick={reload}>
-                          Kiểm tra thanh toán
-                        </Button>
-                      </>
-                    ) : (
-                      <Button
-                        disabled={
-                          busy || !remaining || Boolean(o.payment_reported)
-                        }
-                        onClick={() => void act("report-payment")}
-                      >
-                        {o.payment_reported
-                          ? "Đang chờ bếp kiểm tra tiền"
-                          : "Tôi đã chuyển khoản"}
-                      </Button>
-                    )}
-                    <Button
-                      secondary
-                      disabled={busy}
-                      onClick={() => {
-                        const note = prompt(
-                          "Lý do hủy (nếu đã chuyển tiền, cần liên hệ bếp để hoàn):",
-                        );
-                        if (note) void act("CANCELLED", note);
-                      }}
-                    >
-                      Hủy đơn
-                    </Button>
-                  </>
-                )}
-              </>
-            )}
-            {(o.status === "PAID" ||
-              (chef &&
-                o.status === "ACCEPTED" &&
-                Boolean(o.auto_accepted))) && (
-              <>
-                {!chef && (
-                  <Notice>Đã thanh toán. Đang chờ bếp nhận đơn.</Notice>
-                )}
-                <Button
-                  secondary
-                  disabled={
-                    busy ||
-                    (!chef &&
-                      Boolean(o.was_preorder) &&
-                      parseUTC(o.cancel_before).getTime() <= now)
-                  }
-                  onClick={() => {
-                    const reason = prompt(
-                      "Lý do hủy/từ chối đơn đã thanh toán (cần hoàn tiền):",
-                    );
-                    if (reason)
-                      void act(chef ? "REJECTED" : "CANCELLED", reason);
-                  }}
-                >
-                  {chef
-                    ? "Từ chối & xử lý hoàn tiền"
-                    : "Hủy & yêu cầu hoàn tiền"}
-                </Button>
-              </>
-            )}
-            {!chef &&
-              o.was_preorder &&
-              o.status === "ACCEPTED" &&
-              parseUTC(o.cancel_before).getTime() > now && (
-                <Button
-                  secondary
-                  disabled={busy}
-                  onClick={() => {
-                    const reason = prompt(
-                      "Lý do hủy đơn đặt trước (bếp sẽ xử lý hoàn tiền):",
-                    );
-                    if (reason) void act("CANCELLED", reason);
-                  }}
-                >
-                  Hủy & yêu cầu hoàn tiền
-                </Button>
-              )}
-            {timing &&
-              now < timing.starts &&
-              ["ACCEPTED", "PREPARING", "DELIVERING"].includes(o.status) &&
-              (o.early_allowed ? (
-                <Notice>Khách đã đồng ý nhận món sớm.</Notice>
-              ) : (
-                !chef &&
-                now >= timing.opens && (
-                  <Button
-                    secondary
-                    disabled={busy}
-                    onClick={() => {
-                      if (
-                        window.confirm(
-                          "Bạn đồng ý để bếp giao ngay trước khung giờ đã hẹn?",
-                        )
-                      )
-                        void act("allow-early");
-                    }}
-                  >
-                    Đồng ý nhận sớm
-                  </Button>
-                )
-              ))}
-            {chef && actionAt > now && (
-              <Notice>
-                {o.status === "ACCEPTED"
-                  ? "Có thể chuẩn bị"
-                  : o.status === "PREPARING"
-                    ? "Có thể bắt đầu giao"
-                    : "Có thể báo đã giao"}{" "}
-                từ {deliveryTime(new Date(actionAt).toISOString())} ngày{" "}
-                {displayServiceDate(serviceDate(new Date(actionAt)))}.
-              </Notice>
-            )}
-            {chef && ORDER_NEXT[o.status] && (
-              <Button
-                disabled={busy || actionAt > now}
-                onClick={() => void act(ORDER_NEXT[o.status])}
-              >
-                {o.status === "PAID"
-                  ? "Nhận đơn"
-                  : o.status === "ACCEPTED"
-                    ? "Bắt đầu chuẩn bị"
-                    : o.status === "PREPARING"
-                      ? "Bắt đầu giao"
-                      : "Báo đã giao"}
-              </Button>
-            )}
-            {!chef && o.status === "DELIVERED" && (
-              <Button disabled={busy} onClick={() => void act("COMPLETED")}>
-                <CheckCircle2 size={16} aria-hidden="true" />
-                Đã nhận món
-              </Button>
-            )}
-            {!chef &&
-              ["DELIVERED", "COMPLETED"].includes(o.status) &&
-              !data.paymentRequests?.length && (
-                <CustomerPaymentRequestForm
-                  key={id}
-                  orderId={id}
-                  onChange={reload}
-                />
-              )}
-          </div>
-          {((chef && !["PLACED", "PAID"].includes(o.status)) ||
-            data.paymentRequests?.length > 0) && (
-            <PaymentRequestList
-              orderId={id}
-              values={data.paymentRequests || []}
-              isChef={chef}
-              canResolve={o.chef_user_id === user.id}
-              onChange={reload}
-            />
-          )}
-          <div className="panel delivery-panel">
-            <h2>Giao đến</h2>
-            <div className="delivery-stop delivery-stop-from">
-              <small>Từ</small>
-              <p>
-                <strong>{o.chef_name}</strong>
-              </p>
-              <p>{o.chef_address || "Địa chỉ bếp chưa cập nhật"}</p>
-            </div>
-            <div className="delivery-stop delivery-stop-to">
-              <div className="delivery-stop-heading">
-                <small>Đến</small>
-                {o.chef_user_id === user.id && o.phone?.trim() && (
-                  <a
-                    className="delivery-call-button"
-                    href={`tel:${o.phone.replace(/[^\d+]/g, "")}`}
-                    aria-label={`Gọi ${o.recipient} qua số ${o.phone}`}
-                    title="Gọi người nhận"
-                  >
-                    <Phone size={18} strokeWidth={1.6} aria-hidden="true" />
-                  </a>
-                )}
-              </div>
-              <p>
-                <strong>{o.recipient}</strong> · {o.phone}
-              </p>
-              <p>{o.address}</p>
-            </div>
-            <p>
-              <AnimatedValue>
-                {o.route_distance_km
-                  ? `${Number(o.route_distance_km).toFixed(1)} km theo đường đi`
-                  : `Cách bếp khoảng ${Number(o.distance_km).toFixed(1)} km`}
-              </AnimatedValue>
-              {o.route_duration_seconds
-                ? ` · ${Math.ceil(o.route_duration_seconds / 60)} phút di chuyển ước tính`
-                : ""}
-            </p>
-            {o.note && <Notice>Ghi chú: {o.note}</Notice>}
-            <button className="text-button" onClick={() => setMap(!map)}>
-              <MapPin size={16} />
-              {map ? "Ẩn bản đồ" : "Xem tuyến giao"}
-            </button>
-            {map && <DeliveryMap order={o} />}
-          </div>
-        </div>
-        <div className="panel summary">
-          <h2>Chi tiết thanh toán</h2>
-          {data.items.map((item: any) => (
-            <div key={item.id}>
-              <span>
-                <AnimatedValue>{item.quantity}</AnimatedValue> × {item.name}
-              </span>
-              <strong>
-                <AnimatedValue>
-                  {money(item.quantity * item.unit_price)}
-                </AnimatedValue>
-              </strong>
-            </div>
-          ))}
-          <div>
-            <span>Tiền món</span>
-            <strong>
-              <AnimatedValue>{money(o.subtotal)}</AnimatedValue>
-            </strong>
-          </div>
-          <div>
-            <span>Giảm giá</span>
-            <strong>
-              −<AnimatedValue>{money(o.discount)}</AnimatedValue>
-            </strong>
-          </div>
-          <div>
-            <span>Phí giao</span>
-            <strong>
-              <AnimatedValue>{money(o.delivery_fee)}</AnimatedValue>
-            </strong>
-          </div>
-          <div className="summary-total">
-            <span>Tổng tiền</span>
-            <strong>
-              <AnimatedValue>{money(o.total)}</AnimatedValue>
-            </strong>
-          </div>
-          {!chef && o.status === "PLACED" && (
-            <p>Chuyển trực tiếp tới tài khoản của {o.chef_name}.</p>
-          )}
-          {o.status === "COMPLETED" && !chef && !data.review && (
-            <form
-              className="form"
-              onSubmit={async (e) => {
-                e.preventDefault();
-                const f = new FormData(e.currentTarget);
-                try {
-                  await post("orders/" + id + "/review", {
-                    rating: Number(f.get("rating")),
-                    body: f.get("body"),
-                  });
-                  reload();
-                  toast("Đã gửi đánh giá.");
-                } catch (e) {
-                  toast((e as Error).message);
-                }
-              }}
-            >
-              <h3>Đánh giá bữa ăn</h3>
-              <AppSelect name="rating">
-                <option value="5">5 sao</option>
-                <option value="4">4 sao</option>
-                <option value="3">3 sao</option>
-                <option value="2">2 sao</option>
-                <option value="1">1 sao</option>
-              </AppSelect>
-              <textarea name="body" placeholder="Nhận xét của bạn" />
-              <Button type="submit">Gửi đánh giá</Button>
-            </form>
-          )}
-          {data.review && (
-            <Notice>
-              Đã đánh giá <AnimatedValue>{data.review.rating}</AnimatedValue>/5
-              sao.
-            </Notice>
-          )}
-          {o.status === "COMPLETED" && !chef && o.user_id === user.id && (
-            <OrderReorder orderId={id} items={data.items} />
-          )}
-        </div>
-      </div>
+      {chef ? (
+        <ChefOrderDetail data={data} reload={reload} />
+      ) : (
+        <CustomerOrderDetail key={id} data={data} reload={reload} />
+      )}
     </>
   );
 }
@@ -3502,7 +3007,7 @@ function Vouchers() {
             <div>
               <h3>{v.title}</h3>
               <p>
-                {v.chef_name} · Đơn từ{" "}
+                Giảm {money(Number(v.discount_amount))} · {v.chef_name} · Đơn từ{" "}
                 <AnimatedValue>{money(v.min_subtotal)}</AnimatedValue>
               </p>
               <small>
@@ -3569,23 +3074,63 @@ function Information({ privacy }: { privacy: boolean }) {
           </>
         ) : (
           <>
-            <h2>Đặt món và thanh toán</h2>
-            <p>
-              Chọn địa chỉ, thêm món từ một bếp vào giỏ, tạo đơn rồi chuyển
-              khoản đúng số tiền và nội dung được hiển thị. Bếp đã bật SePay sẽ
-              tự động nhận đơn khi SePay xác nhận đủ tiền.
-            </p>
-            <h2>Hủy đơn và hoàn tiền</h2>
-            <p>
-              Đơn chưa được bếp nhận có thể hủy trong chi tiết đơn. Nếu đã
-              chuyển tiền, gửi yêu cầu đối soát trong đơn để bếp kiểm tra và xử
-              lý hoàn tiền.
-            </p>
-            <h2>Không thấy món gần bạn</h2>
-            <p>
-              Kiểm tra địa chỉ đã chọn. Món chỉ xuất hiện khi bếp đang mở, còn
-              suất, còn giờ nhận bữa và nằm trong bán kính giao.
-            </p>
+            <details className="user-disclosure" open>
+              <summary>Đặt món và thanh toán</summary>
+              <div className="user-disclosure-content">
+                <p>
+                  Chọn địa chỉ, món và lịch giao. Mỗi nhóm giao được đặt, chuyển
+                  khoản riêng. Tạo đơn rồi chuyển khoản đúng số tiền và nội dung
+                  được hiển thị. Bếp đã bật SePay sẽ tự động nhận đơn khi SePay
+                  xác nhận đủ tiền.
+                </p>
+              </div>
+            </details>
+            <details className="user-disclosure">
+              <summary>Hủy đơn và hoàn tiền</summary>
+              <div className="user-disclosure-content">
+                <p>
+                  Mở chi tiết đơn để xem quyền và hạn hủy. Hủy đơn đã có tiền sẽ
+                  gửi yêu cầu cho bếp xử lý. Yêu cầu đối soát riêng chỉ gửi được
+                  sau khi bếp đã báo giao, tối đa một lần. Bếp gửi bằng chứng để
+                  hệ thống xem xét.
+                </p>
+              </div>
+            </details>
+            <details className="user-disclosure">
+              <summary>Không thấy món gần bạn</summary>
+              <div className="user-disclosure-content">
+                <p>
+                  Kiểm tra địa chỉ đã chọn. Món cần còn suất và nằm trong bán
+                  kính giao. Món chưa đến bữa có thể đặt trước nếu bếp đã đăng
+                  lịch và bật nhận đặt trước.
+                </p>
+              </div>
+            </details>
+            <details className="user-disclosure">
+              <summary>Đặt trước hôm nay và ngày mai</summary>
+              <div className="user-disclosure-content">
+                <p>
+                  Chọn ngày, bữa và khung một giờ còn nhận. Giờ giao đã chọn
+                  được giữ trong giỏ và đơn. Khi bữa mở mà món còn ở giỏ, hệ
+                  thống hỏi bạn trước khi chuyển sang giao theo thời gian chuẩn
+                  bị.
+                </p>
+              </div>
+            </details>
+            <details className="user-disclosure">
+              <summary>Đã chuyển tiền nhưng đơn chưa cập nhật</summary>
+              <div className="user-disclosure-content">
+                <p>
+                  Mở đúng đơn và bấm Kiểm tra thanh toán. Nếu đã chuyển, đừng
+                  chuyển lại. Với bếp xác nhận thủ công, bấm Tôi đã chuyển khoản
+                  để bếp kiểm tra. Nếu đơn hết hạn, liên hệ bếp trong chi tiết
+                  đơn và cung cấp mã đơn.
+                </p>
+              </div>
+            </details>
+            <Link href="/orders" className="button">
+              Mở đơn của tôi
+            </Link>
           </>
         )}
       </div>
@@ -3594,57 +3139,11 @@ function Information({ privacy }: { privacy: boolean }) {
 }
 function LocationSheet() {
   const { locationOpen, setLocationOpen } = useApp();
-  const dialog = useRef<HTMLElement>(null);
-  useEffect(() => {
-    if (!locationOpen) return;
-    const previous = document.activeElement as HTMLElement | null;
-    const overflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    dialog.current?.focus();
-    const keydown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setLocationOpen(false);
-      if (event.key !== "Tab") return;
-      const nodes = Array.from(
-        dialog.current?.querySelectorAll<HTMLElement>(
-          "button:not(:disabled), input:not(:disabled), a[href], summary",
-        ) || [],
-      ).filter((node) => node.getClientRects().length > 0);
-      if (!nodes?.length) return;
-      const first = nodes[0],
-        last = nodes[nodes.length - 1];
-      if (
-        event.shiftKey &&
-        (document.activeElement === first ||
-          document.activeElement === dialog.current)
-      ) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault();
-        first.focus();
-      }
-    };
-    document.addEventListener("keydown", keydown);
-    return () => {
-      document.body.style.overflow = overflow;
-      document.removeEventListener("keydown", keydown);
-      previous?.focus();
-    };
-  }, [locationOpen, setLocationOpen]);
-  if (!locationOpen) return null;
-  return (
-    <div className="modal-overlay" onClick={() => setLocationOpen(false)}>
-      <section
-        ref={dialog}
-        tabIndex={-1}
-        className="sheet location-sheet"
-        role="dialog"
-        aria-modal="true"
-        aria-label="Chọn địa chỉ giao"
-        onClick={(e) => e.stopPropagation()}
-      >
+  return locationOpen ? (
+    <UserSheet title="Địa chỉ giao hàng" onClose={() => setLocationOpen(false)}>
+      <div className="user-sheet-content">
         <AddressPicker onClose={() => setLocationOpen(false)} />
-      </section>
-    </div>
-  );
+      </div>
+    </UserSheet>
+  ) : null;
 }

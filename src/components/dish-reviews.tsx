@@ -1,4 +1,5 @@
 "use client";
+import { lockPageScroll } from "@/lib/page-scroll-lock";
 import { AnimatedValue } from "./animated-value";
 
 import { useEffect, useRef, useState } from "react";
@@ -34,23 +35,14 @@ export function DishReviews({
   useEffect(() => setMounted(true), []);
   useEffect(() => {
     if (!open || !mounted) return;
-    const scrollY = window.scrollY;
-    const original = {
-      position: document.body.style.position,
-      top: document.body.style.top,
-      width: document.body.style.width,
-    };
-    document.body.style.position = "fixed";
-    document.body.style.top = `-${scrollY}px`;
-    document.body.style.width = "100%";
+    const unlock = lockPageScroll();
     dialog.current?.showModal();
     dialog.current
       ?.querySelector<HTMLButtonElement>(".icon-button")
       ?.focus({ preventScroll: true });
     return () => {
       dialog.current?.close();
-      Object.assign(document.body.style, original);
-      window.scrollTo({ top: scrollY, behavior: "instant" });
+      unlock();
     };
   }, [open, mounted]);
   const reviews = [

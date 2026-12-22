@@ -1,4 +1,5 @@
 "use client";
+import { lockPageScroll } from "@/lib/page-scroll-lock";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -68,12 +69,11 @@ export function HomePopupDialog({
   const p = settings[kind];
   useEffect(() => {
     const element = dialog.current;
-    const overflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+    const unlock = lockPageScroll();
     element?.showModal();
     return () => {
       element?.close();
-      document.body.style.overflow = overflow;
+      unlock();
     };
   }, []);
   async function install() {
