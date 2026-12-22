@@ -449,9 +449,13 @@ export function Providers({ children }: { children: ReactNode }) {
                     {
                       key: "notification-" + data.id,
                       href:
-                        notificationInbox(data.scope) +
-                        "?open=" +
-                        encodeURIComponent(data.id),
+                        data.scope === "admin" &&
+                        user.role === "admin" &&
+                        data.href?.startsWith("/admin?")
+                          ? data.href + "&notice=" + encodeURIComponent(data.id)
+                          : notificationInbox(data.scope) +
+                            "?open=" +
+                            encodeURIComponent(data.id),
                     },
                   );
               }

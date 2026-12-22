@@ -24,7 +24,7 @@ import {
   serviceDate,
 } from "@/lib/domain";
 import { displayServiceDate, deliveryTime } from "@/lib/preorder-domain";
-import { orderTiming } from "@/lib/order-timing";
+import { kitchenResponse, orderTiming } from "@/lib/order-timing";
 import { useApp, post } from "./providers";
 import { useLoad, Notice, Button, Field, PageTitle } from "./app";
 import { UserSheet } from "./user-sheet";
@@ -119,15 +119,22 @@ export function CustomerOrderDetail({
                 : closed
                   ? "Không cần thanh toán"
                   : "Chờ thanh toán";
-  const canCancel =
+  const response = kitchenResponse(o, now);
+  const late = Boolean(response?.overdue);
+  const canCancel = Boolean(
+    late ||
     o.status === "PLACED" ||
     (o.status === "PAID" &&
       (!o.was_preorder ||
         (o.cancel_before && parseUTC(o.cancel_before).getTime() > now))) ||
     (o.status === "ACCEPTED" &&
-      o.was_preorder &&
+      Boolean(o.was_preorder) &&
       o.cancel_before &&
-      parseUTC(o.cancel_before).getTime() > now);
+      parseUTC(o.cancel_before).getTime() > now),
+  );
+  useEffect(() => {
+    if (confirm === "cancel" && !canCancel) setConfirm(null);
+  }, [confirm, canCancel]);
   const timing = orderTiming(o),
     canEarly =
       timing &&
@@ -200,7 +207,15 @@ export function CustomerOrderDetail({
         className={"panel user-order-hero " + (pending ? "is-payment" : "")}
       >
         <div className="spread">
-          <h2>{pending ? "Chờ thanh toán" : ORDER_LABELS[o.status]}</h2>
+          <h2>
+            {pending
+              ? "Chờ thanh toán"
+              : late
+                ? "Bếp phản hồi chậm"
+                : response && o.auto_accepted
+                  ? "Đã nhận đơn tự động"
+                  : ORDER_LABELS[o.status]}
+          </h2>
           <span className="status" data-status={o.payment_status}>
             {label}
           </span>
@@ -328,7 +343,42 @@ export function CustomerOrderDetail({
           </Notice>
         )}
         {schedule}
-        {canCancel && o.was_preorder && o.cancel_before && (
+        {response && (
+          <div className={"user-kitchen-wait" + (late ? " is-late" : "")}>
+            {late ? (
+              <>
+                <strong>Bếp chưa báo bắt đầu nấu</strong>
+                <p>
+                  Bạn có thể chờ thêm hoặc hủy và yêu cầu hoàn tiền trước khi
+                  bếp bắt đầu nấu.
+                </p>
+                {o.chef_phone && (
+                  <a
+                    className="text-button"
+                    href={"tel:" + o.chef_phone.replace(/[^\d+]/g, "")}
+                  >
+                    <Phone size={16} /> Gọi bếp
+                  </a>
+                )}
+              </>
+            ) : now < response.start ? (
+              <p>
+                Dự kiến bếp bắt đầu nấu lúc{" "}
+                {deliveryTime(new Date(response.start).toISOString())} ngày{" "}
+                {displayServiceDate(serviceDate(new Date(response.start)))}.
+              </p>
+            ) : (
+              <p>
+                {o.kitchen_alert === "COOK_REMINDER"
+                  ? "Đã nhắc bếp."
+                  : "Đang chờ bếp bắt đầu nấu."}{" "}
+                Sau {Math.ceil((response.deadline - now) / 60000)} phút nữa, nếu
+                bếp chưa cập nhật, bạn có thể hủy và yêu cầu hoàn tiền.
+              </p>
+            )}
+          </div>
+        )}
+        {canCancel && !late && Boolean(o.was_preorder) && o.cancel_before && (
           <p className="small muted">
             Hủy trước {deliveryTime(o.cancel_before)} ngày{" "}
             {displayServiceDate(serviceDate(parseUTC(o.cancel_before)))} sau khi
@@ -346,7 +396,7 @@ export function CustomerOrderDetail({
         )}
         {canCancel && (
           <button
-            className="text-button user-cancel"
+            className={late ? "button secondary" : "text-button user-cancel"}
             disabled={busy}
             onClick={() => setConfirm("cancel")}
           >
@@ -363,6 +413,7 @@ export function CustomerOrderDetail({
         )}
       </section>
       <OrderProgress
+        autoAccepted={Boolean(o.auto_accepted)}
         status={o.status}
         events={data.events || []}
         confirmedAt={o.payment_confirmed_at}
@@ -536,7 +587,7 @@ export function CustomerOrderDetail({
           </section>
         )}
       <div className="user-order-help">
-        {o.chef_phone && (
+        {o.chef_phone && !late && (
           <a
             href={"tel:" + o.chef_phone.replace(/[^\d+]/g, "")}
             className="text-button"
@@ -593,6 +644,9 @@ export function CustomerOrderDetail({
                 <Field label="Lý do hủy">
                   <textarea
                     name="note"
+                    defaultValue={
+                      late ? "Bếp chưa phản hồi sau thời gian chờ." : ""
+                    }
                     minLength={3}
                     maxLength={500}
                     required

@@ -185,6 +185,27 @@ export async function readAllNotifications(
   });
   return { ok: true, scopedCounts: await notificationCounts(userId) };
 }
+export async function notifyOrderAdmins(
+  db: DB,
+  orderId: string,
+  eventType: string,
+  title: string,
+  body: string,
+  href: string,
+) {
+  const admins = await rows<{ id: string }>(
+    "SELECT id FROM users WHERE role='admin' AND active=TRUE",
+    [],
+    db,
+  );
+  for (const admin of admins)
+    await notify(db, admin.id, "order", title, body, href, {
+      scope: "admin",
+      orderId,
+      eventType,
+    });
+}
+
 export async function notify(
   db: DB,
   userId: string,

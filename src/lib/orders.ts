@@ -1,4 +1,4 @@
-import { earliestAction, orderTiming } from "./order-timing";
+import { earliestAction, kitchenResponse, orderTiming } from "./order-timing";
 import { ensureAutomaticDeliverySlots } from "./automatic-delivery";
 import { ensurePreorderSchema } from "./preorder-schema";
 import { validateOrderMenu, catalogChanged } from "./preorders";
@@ -18,7 +18,7 @@ import {
   serviceDate,
   type Actor,
 } from "./domain";
-import { notify } from "./notifications";
+import { notify, notifyOrderAdmins } from "./notifications";
 import {
   ensureDeliveryReminderSchema,
   queueDeliveryReminder,
@@ -60,6 +60,9 @@ export type OrderRecord = {
   meal_id: string;
   status: string;
   payment_status: string;
+  payment_confirmed_at?: string | null;
+  updated_at?: string;
+  kitchen_alert?: string | null;
   payment_reported: number;
   automatic_payment: number;
   auto_accepted?: number;
@@ -102,8 +105,12 @@ export type OrderRecord = {
   items?: unknown[];
   events?: unknown[];
 };
+export const kitchenAlertSQL = `SELECT CASE MAX(ev.status='COOK_OVERDUE')
+  WHEN 1 THEN 'COOK_OVERDUE' WHEN 0 THEN 'COOK_REMINDER' END
+  FROM order_events ev WHERE ev.order_id=o.id AND ev.status IN ('COOK_REMINDER','COOK_OVERDUE')`;
 export const orderSQL =
-  "SELECT o.*,EXISTS(SELECT 1 FROM order_events ev WHERE ev.order_id=o.id AND ev.status='ACCEPTED' AND ev.actor_id='system:sepay') auto_accepted,CASE WHEN d.was_preorder THEN (SELECT MAX(p.prep_minutes) FROM order_items oi JOIN products p ON p.id=oi.product_id WHERE oi.order_id=o.id) END prep_minutes,EXISTS(SELECT 1 FROM order_events ev WHERE ev.order_id=o.id AND ev.status='EARLY_ALLOWED' AND ev.actor_id=o.user_id) early_allowed,d.service_date,d.was_preorder,d.starts_at delivery_starts_at,d.ends_at delivery_ends_at,d.opens_at scheduled_opens_at,d.cancel_before,(SELECT u.phone FROM users u WHERE u.id=c.user_id) chef_phone,c.name chef_name,c.avatar_url chef_avatar,c.address chef_address,c.user_id chef_user_id,COALESCE(ps.automatic,0) automatic_payment,(SELECT COALESCE(SUM(t.amount),0) FROM sepay_transactions t WHERE t.order_id=o.id AND t.result IN (\"PARTIAL\",\"PAID\",\"OVERPAID\")) received_amount FROM orders o JOIN chefs c ON c.id=o.chef_id LEFT JOIN sepay_order_settings ps ON ps.order_id=o.id LEFT JOIN order_delivery d ON d.order_id=o.id";
+  `SELECT o.*,CASE WHEN o.status='ACCEPTED' THEN (${kitchenAlertSQL}) END kitchen_alert,` +
+  "EXISTS(SELECT 1 FROM order_events ev WHERE ev.order_id=o.id AND ev.status='ACCEPTED' AND ev.actor_id='system:sepay') auto_accepted,CASE WHEN d.was_preorder THEN (SELECT MAX(p.prep_minutes) FROM order_items oi JOIN products p ON p.id=oi.product_id WHERE oi.order_id=o.id) END prep_minutes,EXISTS(SELECT 1 FROM order_events ev WHERE ev.order_id=o.id AND ev.status='EARLY_ALLOWED' AND ev.actor_id=o.user_id) early_allowed,d.service_date,d.was_preorder,d.starts_at delivery_starts_at,d.ends_at delivery_ends_at,d.opens_at scheduled_opens_at,d.cancel_before,(SELECT u.phone FROM users u WHERE u.id=c.user_id) chef_phone,c.name chef_name,c.avatar_url chef_avatar,c.address chef_address,c.user_id chef_user_id,COALESCE(ps.automatic,0) automatic_payment,(SELECT COALESCE(SUM(t.amount),0) FROM sepay_transactions t WHERE t.order_id=o.id AND t.result IN (\"PARTIAL\",\"PAID\",\"OVERPAID\")) received_amount FROM orders o JOIN chefs c ON c.id=o.chef_id LEFT JOIN sepay_order_settings ps ON ps.order_id=o.id LEFT JOIN order_delivery d ON d.order_id=o.id";
 export async function getOrder(
   id: string,
   user: Actor,
@@ -780,6 +787,8 @@ export async function transition(
         target === "REJECTED" &&
         o.status === "ACCEPTED" &&
         Boolean(o.auto_accepted);
+      const lateKitchen =
+        target === "CANCELLED" && kitchenResponse(o, Date.now())?.overdue;
       const scheduledCancellation =
         Boolean(o.was_preorder) &&
         o.status === "ACCEPTED" &&
@@ -787,6 +796,7 @@ export async function transition(
         parseUTC(o.cancel_before!).getTime() > Date.now();
       if (
         target === "CANCELLED" &&
+        !lateKitchen &&
         o.was_preorder &&
         o.status !== "PLACED" &&
         (!o.cancel_before || parseUTC(o.cancel_before).getTime() <= Date.now())
@@ -796,6 +806,7 @@ export async function transition(
         );
       if (
         !["PLACED", "PAID"].includes(o.status) &&
+        !lateKitchen &&
         !scheduledCancellation &&
         !rejectBeforeCooking &&
         !(isAdmin && o.status === "ACCEPTED")
@@ -814,6 +825,15 @@ export async function transition(
           db,
         );
         await createCancellationRefundRequest(db, o, note, user.id);
+        if (lateKitchen)
+          await notifyOrderAdmins(
+            db,
+            o.id,
+            "REFUND_KITCHEN_DELAY",
+            "Đơn trễ cần theo dõi hoàn tiền",
+            `Đơn #${o.code} đã hủy khi bếp chưa bắt đầu nấu. Kiểm tra yêu cầu hoàn tiền của khách.`,
+            "/admin?tab=payments&order=" + id,
+          );
         refundRequested = true;
       }
     } else if (target === "COMPLETED") {

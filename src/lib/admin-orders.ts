@@ -28,6 +28,7 @@ import {
   orderRegionSQL,
 } from "./order-report-ledger";
 import { ensureSePaySchema } from "./sepay-schema";
+import { ensurePreorderSchema } from "./preorder-schema";
 import { ensurePaymentRequestSchema } from "./payment-request-store";
 import { ensureOrderReportIndexes } from "./order-report-schema";
 import { analyticsLive, slaSchema } from "./analytics";
@@ -72,6 +73,7 @@ function during(col: string, f: Pick<OrderReportFilter, "from" | "to">) {
 const ACTIVE =
   "('PLACED','PAID','ACCEPTED','PREPARING','DELIVERING','DELIVERED')";
 async function settings() {
+  await ensurePreorderSchema();
   await ensureSePaySchema();
   await ensurePaymentRequestSchema(false);
   await ensureOrderReportIndexes();
@@ -105,13 +107,15 @@ async function context(f: OrderReportFilter, now: Date, id?: string) {
   const flags = `${ledger.sql}, flagged AS (SELECT l.*,
  CASE WHEN l.status IN ${ACTIVE} AND l.stage_at<=${when} THEN ${age} END age_minutes,
  l.status='PAID' AND l.stage_at IS NOT NULL AND ${age}>${sla.acceptMinutes} late_accept,
- l.status IN ('ACCEPTED','PREPARING','DELIVERING','DELIVERED') AND l.stage_at IS NOT NULL AND ${age}>CASE l.status WHEN 'ACCEPTED' THEN ${t.acceptedMinutes} WHEN 'PREPARING' THEN ${t.preparingMinutes} WHEN 'DELIVERING' THEN ${t.deliveringMinutes} ELSE ${t.deliveredMinutes} END long_stage,
+ CASE WHEN l.status='ACCEPTED' AND EXISTS(SELECT 1 FROM order_events ke WHERE ke.order_id=l.id AND ke.status='COOK_OVERDUE') THEN TRUE
+ WHEN l.status='ACCEPTED' AND d.was_preorder THEN d.ends_at<=${when}
+ ELSE l.status IN ('ACCEPTED','PREPARING','DELIVERING','DELIVERED') AND l.stage_at IS NOT NULL AND ${age}>CASE l.status WHEN 'ACCEPTED' THEN ${t.acceptedMinutes} WHEN 'PREPARING' THEN ${t.preparingMinutes} WHEN 'DELIVERING' THEN ${t.deliveringMinutes} ELSE ${t.deliveredMinutes} END END long_stage,
  l.payment_status IN ('PARTIAL','PAYMENT_REVIEW','REFUND_PENDING') OR l.invalid_transactions>0 AND l.open_requests>0 money_issue,
  l.extra_transactions>0 AND l.open_requests>0 late_money,
  l.status='PLACED' AND l.expires_at<DATE_SUB(${when},INTERVAL ${t.expiryGraceMinutes} MINUTE) expiry_pending,
  l.oldest_request_at<DATE_SUB(${when},INTERVAL ${sla.refundHours} HOUR) refund_overdue,
  (l.status IN ${ACTIVE} AND (l.stage_at IS NULL OR l.stage_at>${when})) OR l.chef_name IS NULL OR l.item_quantity=0 OR l.item_gross<>l.subtotal OR l.total<>l.subtotal-l.discount+l.delivery_fee OR l.subtotal<l.discount OR l.paid_at<l.created_at OR l.accepted_at<l.paid_at OR l.preparing_at<l.accepted_at OR l.delivering_at<l.preparing_at OR l.delivered_at<l.delivering_at OR l.completed_at<l.delivered_at OR l.status NOT IN ('PLACED','PAID','ACCEPTED','PREPARING','DELIVERING','DELIVERED','COMPLETED','CANCELLED','REJECTED','EXPIRED') data_issue
- FROM ledger l), reported AS (SELECT f.*,COALESCE(late_accept,0) OR COALESCE(long_stage,0) OR COALESCE(money_issue,0) OR COALESCE(late_money,0) OR open_requests>0 OR COALESCE(expiry_pending,0) OR COALESCE(refund_overdue,0) OR COALESCE(data_issue,0) attention,
+ FROM ledger l LEFT JOIN order_delivery d ON d.order_id=l.id), reported AS (SELECT f.*,COALESCE(late_accept,0) OR COALESCE(long_stage,0) OR COALESCE(money_issue,0) OR COALESCE(late_money,0) OR open_requests>0 OR COALESCE(expiry_pending,0) OR COALESCE(refund_overdue,0) OR COALESCE(data_issue,0) attention,
  CASE WHEN refund_overdue OR late_money THEN 0 WHEN late_accept OR money_issue THEN 1 WHEN long_stage OR open_requests>0 OR expiry_pending THEN 2 ELSE 3 END priority FROM flagged f)`;
   return { ...ledger, sql: flags, ...config, f, now };
 }
@@ -640,7 +644,7 @@ export async function adminOrderDetail(
       values = f.stage === "all" ? [id] : [id, f.stage];
     const page = await paginate(
       ctx,
-      `SELECT e.id,e.status,e.note,e.created_at,e.actor_id,CASE WHEN e.actor_id='system:sepay' THEN 'SePay' ELSE COALESCE(u.name,'Chưa xác định') END actor_name,CASE WHEN e.status='EXPIRED' OR e.actor_id='system:sepay' THEN 'system' WHEN u.role='admin' THEN 'admin' WHEN e.actor_id=? THEN 'customer' WHEN e.actor_id=? THEN 'chef' ELSE 'unknown' END actor_role FROM order_events e LEFT JOIN users u ON u.id=e.actor_id WHERE e.order_id=?${where}`,
+      `SELECT e.id,e.status,e.note,e.created_at,e.actor_id,CASE WHEN e.actor_id='system:sepay' THEN 'SePay' WHEN e.actor_id='system:kitchen' THEN 'Hệ thống' ELSE COALESCE(u.name,'Chưa xác định') END actor_name,CASE WHEN e.status='EXPIRED' OR e.actor_id IN ('system:sepay','system:kitchen') THEN 'system' WHEN u.role='admin' THEN 'admin' WHEN e.actor_id=? THEN 'customer' WHEN e.actor_id=? THEN 'chef' ELSE 'unknown' END actor_role FROM order_events e LEFT JOIN users u ON u.id=e.actor_id WHERE e.order_id=?${where}`,
       "e.created_at DESC,CASE e.status WHEN 'PLACED' THEN 0 WHEN 'PAID' THEN 1 WHEN 'ACCEPTED' THEN 2 ELSE 3 END DESC,e.id DESC",
       f.page,
       [

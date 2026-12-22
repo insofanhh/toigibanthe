@@ -50,7 +50,7 @@ async function event(
   day = 0,
   min = 0,
   note = "fixture",
-  actor = owners[0],
+  actor: string = owners[0],
 ) {
   await exec("INSERT INTO order_events VALUES (?,?,?,?,?,?)", [
     randomUUID(),
@@ -505,6 +505,29 @@ try {
     )[0].n,
     1,
   );
+  const upcoming = await order("ACCEPTED", -1);
+  await exec("INSERT INTO order_delivery VALUES (?,?,?,?,?,?,?,?,?)", [
+    upcoming,
+    randomUUID(),
+    randomUUID(),
+    today,
+    true,
+    at(0, 60),
+    at(0, 120),
+    at(0, 180),
+    at(0, 30),
+  ]);
+  assert.equal((await detail(upcoming, "overview")).order.long_stage, 0);
+  await exec(
+    "UPDATE order_delivery SET opens_at=?,starts_at=?,ends_at=? WHERE order_id=?",
+    [at(0, -120), at(0, 15), at(0, 75), upcoming],
+  );
+  await event(upcoming, "COOK_OVERDUE", 0, -1, "QA", "system:kitchen");
+  assert.equal((await detail(upcoming, "overview")).order.long_stage, 1);
+  assert.equal(
+    (await detail(upcoming, "timeline")).items[0].actor_role,
+    "system",
+  );
   const explain = await rows<any>(
     "EXPLAIN SELECT id FROM orders WHERE chef_id=? AND created_at>=? ORDER BY created_at,id LIMIT 20",
     [chefs[0], at(-6)],
@@ -559,6 +582,7 @@ try {
   await exec("DELETE FROM sepay_transactions WHERE chef_id IN (?,?)", chefs);
   for (const id of orders) {
     for (const table of [
+      "order_delivery",
       "order_items",
       "order_events",
       "payment_request_details",

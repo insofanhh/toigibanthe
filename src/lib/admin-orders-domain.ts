@@ -1,5 +1,10 @@
 import { analyticsFilter } from "./analytics-domain";
-import { ORDER_LABELS, ACTIVE_ORDER_STATUSES, parseUTC } from "./domain";
+import {
+  ORDER_EVENT_LABELS,
+  ORDER_LABELS,
+  ACTIVE_ORDER_STATUSES,
+  parseUTC,
+} from "./domain";
 export const ORDER_REPORT_VIEWS = {
   list: "Danh sách đơn",
   current: "Theo dõi xử lý",
@@ -120,9 +125,7 @@ export function orderReportFilter(p: URLSearchParams, now = new Date()) {
     !["bank", "received"].includes(txDate) ||
     (status !== "all" && !Object.hasOwn(ORDER_LABELS, status)) ||
     (payment !== "all" && !Object.hasOwn(ORDER_PAYMENT_LABELS, payment)) ||
-    (stage !== "all" &&
-      stage !== "PAYMENT_REPORTED" &&
-      !Object.hasOwn(ORDER_LABELS, stage))
+    (stage !== "all" && !Object.hasOwn(ORDER_EVENT_LABELS, stage))
   )
     throw new Error("Bộ lọc đơn không hợp lệ.");
   return {

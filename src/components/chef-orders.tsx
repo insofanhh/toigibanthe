@@ -26,7 +26,7 @@ import {
   PAYMENT_REQUEST_STATUSES,
 } from "@/lib/domain";
 import { deliveryTime, displayServiceDate } from "@/lib/preorder-domain";
-import { earliestAction } from "@/lib/order-timing";
+import { earliestAction, kitchenResponse } from "@/lib/order-timing";
 import { ChefPreparationSummary } from "./preorder-settings";
 import { shiftServiceDate } from "@/lib/preorder-domain";
 
@@ -119,6 +119,7 @@ export function ChefOrderCard({
     [busy, setBusy] = useState(false),
     lock = useRef(false);
   const earliest = earliestAction(o, "PREPARING"),
+    response = kitchenResponse(o, serverNow()),
     ready = earliest <= serverNow();
   const overdue =
     Boolean(o.delivery_ends_at) &&
@@ -127,6 +128,7 @@ export function ChefOrderCard({
   const quick =
     o.status === "ACCEPTED" &&
     ready &&
+    !response?.overdue &&
     !overdue &&
     ["PAID_AUTO", "PAID_MANUAL"].includes(o.payment_status) &&
     !o.note?.trim() &&
@@ -171,7 +173,9 @@ export function ChefOrderCard({
             {o.status === "DELIVERED"
               ? "Chờ khách xác nhận"
               : o.status === "ACCEPTED" && ready && !past
-                ? "Đến giờ nấu"
+                ? response?.overdue
+                  ? "Phản hồi chậm"
+                  : "Đến giờ nấu"
                 : o.status === "PREPARING"
                   ? "Đang nấu"
                   : ORDER_LABELS[o.status]}
@@ -221,6 +225,12 @@ export function ChefOrderCard({
           <p className="chef-card-note">
             <MessageSquareText size={14} />
             {o.note}
+          </p>
+        )}
+        {response?.overdue && !overdue && (
+          <p className="chef-card-note">
+            <TriangleAlert size={14} /> Khách có thể hủy · Gọi khách trước khi
+            nấu
           </p>
         )}
         {overdue && (

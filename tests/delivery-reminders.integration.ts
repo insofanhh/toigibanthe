@@ -5,6 +5,10 @@ import mysql from "mysql2/promise";
 import webpush from "web-push";
 import { exec, rows, pool, transaction, sqlDate } from "../src/lib/db";
 import { listOrders, transition } from "../src/lib/orders";
+import {
+  processKitchenReminders,
+  checkKitchenResponse,
+} from "../src/lib/kitchen-reminders";
 import { chefOverview } from "../src/lib/manage";
 import { ACTIVE_ORDER_STATUSES, parseUTC, type Actor } from "../src/lib/domain";
 import {
@@ -310,6 +314,171 @@ try {
     sent: 0,
     cancelled: 0,
   });
+  // Only the following orders should be eligible for kitchen alerts.
+  await exec("UPDATE orders SET status='COMPLETED' WHERE status='ACCEPTED'");
+  const immediate = await makeOrder("ACCEPTED"),
+    menu = randomUUID();
+  const at = Date.now();
+  const stamp = (minutes: number) => sqlDate(new Date(at + minutes * 60000));
+  await exec(
+    "UPDATE orders SET payment_status='PAID_AUTO', payment_confirmed_at=? WHERE id=?",
+    [stamp(0), immediate],
+  );
+  await exec(
+    "INSERT INTO daily_menu (id,session_id,product_id,meal_id,cutoff_at,stock) VALUES (?,?,?,?,?,?)",
+    [menu, randomUUID(), randomUUID(), "lunch", stamp(90), 0],
+  );
+  await exec("INSERT INTO order_items VALUES (?,?,?,?,?,?,?,?)", [
+    randomUUID(),
+    immediate,
+    menu,
+    randomUUID(),
+    "QA",
+    "/icon.svg",
+    25000,
+    2,
+  ]);
+  await assert.rejects(
+    transition(actors[0], immediate, "CANCELLED", "Too soon"),
+  );
+  assert.deepEqual(await processKitchenReminders(new Date(at + 299999)), {
+    reminded: 0,
+    overdue: 0,
+  });
+  const reminders = await Promise.all(
+    [1, 2].map(() => processKitchenReminders(new Date(at + 300000))),
+  );
+  assert.equal(
+    reminders.reduce((n, r) => n + r.reminded, 0),
+    1,
+  );
+  assert.deepEqual(await processKitchenReminders(new Date(at + 599999)), {
+    reminded: 0,
+    overdue: 0,
+  });
+  const checks = await Promise.all(
+    [1, 2].map(() => checkKitchenResponse(immediate, new Date(at + 600000))),
+  );
+  assert.equal(checks.filter(Boolean).length, 1);
+  assert.equal((await order(immediate)).status, "ACCEPTED");
+  const scopes = await rows<{ scope: string }>(
+    `SELECT scope FROM notification_context WHERE order_id=? AND event_type='ORDER_COOK_OVERDUE' ORDER BY scope`,
+    [immediate],
+  );
+  assert.deepEqual(
+    scopes.map((s) => s.scope),
+    ["admin", "chef", "customer"],
+  );
+  await assert.rejects(
+    transition(actors[3], immediate, "CANCELLED", "Wrong customer"),
+  );
+  await exec("UPDATE orders SET payment_confirmed_at=? WHERE id=?", [
+    stamp(-11),
+    immediate,
+  ]);
+  const cancellations = await Promise.allSettled(
+    [1, 2].map(() =>
+      transition(actors[0], immediate, "CANCELLED", "Bếp không phản hồi"),
+    ),
+  );
+  assert.equal(cancellations.filter((c) => c.status === "fulfilled").length, 1);
+  assert.equal((await order(immediate)).payment_status, "REFUND_PENDING");
+  assert.equal(
+    (await rows<any>("SELECT stock FROM daily_menu WHERE id=?", [menu]))[0]
+      .stock,
+    2,
+  );
+  assert.equal(
+    (
+      await rows("SELECT * FROM payment_request_details WHERE order_id=?", [
+        immediate,
+      ])
+    ).length,
+    1,
+  );
+  assert.equal(
+    (
+      await rows(
+        "SELECT * FROM notification_context WHERE order_id=? AND scope='admin' AND event_type='REFUND_KITCHEN_DELAY'",
+        [immediate],
+      )
+    ).length,
+    1,
+  );
+  await assert.rejects(transition(actors[1], immediate, "PREPARING"));
+
+  const scheduledOrder = await makeOrder("ACCEPTED");
+  await exec("UPDATE orders SET payment_confirmed_at=? WHERE id=?", [
+    stamp(-1440),
+    scheduledOrder,
+  ]);
+  await exec("INSERT INTO order_delivery VALUES (?,?,?,?,?,?,?,?,?)", [
+    scheduledOrder,
+    randomUUID(),
+    randomUUID(),
+    stamp(0).slice(0, 10),
+    true,
+    stamp(-60),
+    stamp(80),
+    stamp(140),
+    stamp(-90),
+  ]);
+  await assert.rejects(
+    transition(actors[0], scheduledOrder, "CANCELLED", "Too soon"),
+    /quá hạn/,
+  );
+  assert.deepEqual(await processKitchenReminders(new Date(at)), {
+    reminded: 0,
+    overdue: 0,
+  });
+  await exec(
+    "UPDATE order_delivery SET starts_at=?,ends_at=? WHERE order_id=?",
+    [stamp(29), stamp(89), scheduledOrder],
+  );
+  assert.deepEqual(await processKitchenReminders(new Date(at)), {
+    reminded: 0,
+    overdue: 1,
+  });
+  assert.deepEqual(await processKitchenReminders(new Date(at)), {
+    reminded: 0,
+    overdue: 0,
+  });
+  assert.equal(
+    (await transition(actors[0], scheduledOrder, "CANCELLED", "Bếp quên nấu"))
+      .refundRequested,
+    true,
+  );
+  const stale = await makeOrder("ACCEPTED");
+  await exec("UPDATE orders SET payment_confirmed_at=? WHERE id=?", [
+    stamp(-15),
+    stale,
+  ]);
+  await transition(actors[1], stale, "PREPARING");
+  assert.equal(await checkKitchenResponse(stale), null);
+  await assert.rejects(
+    transition(actors[0], stale, "CANCELLED", "Stale screen"),
+  );
+  const contested = await makeOrder("ACCEPTED");
+  await exec("UPDATE orders SET payment_confirmed_at=? WHERE id=?", [
+    stamp(-11),
+    contested,
+  ]);
+  const outcome = await Promise.allSettled([
+    transition(actors[0], contested, "CANCELLED", "Late"),
+    transition(actors[1], contested, "PREPARING"),
+  ]);
+  assert.equal(outcome.filter((r) => r.status === "fulfilled").length, 1);
+  assert.equal(
+    (
+      await rows("SELECT * FROM payment_request_details WHERE order_id=?", [
+        contested,
+      ])
+    ).length,
+    (await order(contested)).status === "CANCELLED" ? 1 : 0,
+  );
+  console.log(
+    "PASS: kitchen reminder, escalation, prepaid cancellation, preorder timing, refund, stock and cooking races.",
+  );
   console.log(
     "PASS: chef processing list/count excludes delivered; exact 1h boundary; once under concurrency/retry; inbox/WebSocket/push atomic queue; early confirmation cancels; legacy delivery timestamp; owner-only completion; race/rollback/orphan safety. Isolated local DB, no real push sent.",
   );

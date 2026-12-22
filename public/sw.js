@@ -102,6 +102,8 @@ self.addEventListener("notificationclick", (event) => {
         if (user?.id === data.userId && (await identity()) === data.userId) {
           href = String(data.id || "").startsWith("test-")
             ? "/me/settings"
+            : data.scope === "admin" && user.role === "admin" && data.href?.startsWith("/admin?")
+            ? data.href + "&notice=" + encodeURIComponent(data.id)
             : (data.scope === "chef" ? "/chef/notifications" : "/notifications") + "?tab=" +
               (data.scope === "chef" ? (data.category === "order" ? (data.eventType?.startsWith("REFUND") || data.eventType === "PAYMENT_REVIEW" ? "reconciliation" : "order") : "system") : data.category === "order" ? "order" : data.category === "promotion" ? "promotion" : "news") +
               "&open=" +

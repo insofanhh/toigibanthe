@@ -26,7 +26,11 @@ import {
   parseUTC,
 } from "@/lib/domain";
 import { deliveryTime, displayServiceDate } from "@/lib/preorder-domain";
-import { earliestAction, orderTiming } from "@/lib/order-timing";
+import {
+  earliestAction,
+  kitchenResponse,
+  orderTiming,
+} from "@/lib/order-timing";
 const DeliveryMap = dynamic(
   () => import("./delivery-map").then((m) => m.DeliveryMap),
   { ssr: false },
@@ -59,6 +63,7 @@ export function ChefOrderDetail({
     return () => clearInterval(t);
   }, [serverNow]);
   const timing = orderTiming(o),
+    response = kitchenResponse(o, now),
     next = ORDER_NEXT[o.status],
     at = earliestAction(o, next);
   const paid = ["PAID_AUTO", "PAID_MANUAL"].includes(o.payment_status);
@@ -139,6 +144,18 @@ export function ChefOrderDetail({
             : "Giao theo thời gian chuẩn bị"}
         </h2>
         {o.service_date && <p>{displayServiceDate(o.service_date)}</p>}
+        {response?.overdue ? (
+          <p className="chef-card-note">
+            Khách có thể hủy đơn và yêu cầu hoàn tiền. Hãy gọi khách trước khi
+            nấu.
+          </p>
+        ) : response && now >= response.start ? (
+          <p className="chef-card-note">
+            Khi bắt đầu nấu, hãy cập nhật đơn. Sau{" "}
+            {Math.ceil((response.deadline - now) / 60000)} phút nữa khách có thể
+            hủy nếu bếp chưa cập nhật.
+          </p>
+        ) : null}
         {timing && (
           <p className="chef-time-hint">
             Nấu từ {deliveryTime(new Date(timing.PREPARING).toISOString())} ·

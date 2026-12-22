@@ -911,7 +911,7 @@ const AdminOrders = dynamic(() =>
   import("./admin-orders").then((m) => m.AdminOrders),
 );
 export function AdminDashboard() {
-  const { user, revision, toast, refresh } = useApp(),
+  const { user, revision, toast, refresh, markNotificationRead } = useApp(),
     params = useSearchParams(),
     adminRouter = useRouter(),
     [tab, setTab] = useState(params.get("tab") || "overview"),
@@ -927,6 +927,16 @@ export function AdminDashboard() {
   const [collapsed, setCollapsed] = useState(false);
   const registrations = useRegistrationAlerts(tab === "users");
   const applications = useChefApplicationAlerts(tab === "chefs");
+  const notice = params.get("notice");
+  useEffect(() => {
+    if (user?.role !== "admin" || !notice) return;
+    const url = new URL(window.location.href);
+    url.searchParams.delete("notice");
+    window.history.replaceState(null, "", url.pathname + url.search);
+    void markNotificationRead(notice).catch(() =>
+      toast("Chưa cập nhật được trạng thái đã đọc."),
+    );
+  }, [user?.id, user?.role, notice, markNotificationRead, toast]);
   useEffect(() => {
     setTab(params.get("tab") || "overview");
     if (["orders", "products", "payments"].includes(params.get("tab") || ""))

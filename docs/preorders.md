@@ -23,7 +23,7 @@
 - Khung giao tự động dài 1 giờ, khung cuối dừng đúng giờ hết nhận. Khung qua nửa đêm thuộc ngày phục vụ của bữa quẩy đêm. Khung giờ chỉ dùng cho đơn đặt trước. Sau khi lịch chuyển thành hôm nay và đã mở bán, đơn mới dùng luồng giao theo thời gian chuẩn bị, không phụ thuộc chỗ trống hay trạng thái của các khung giờ cũ. Giữ suất/thanh toán không vượt giờ hết nhận hoặc giờ kết thúc khung tự động.
 - Giữ suất và chỗ giao khi tạo đơn, tối đa 10 phút để thanh toán, không vượt giờ hết nhận hoặc giờ kết thúc khung tự động. Hết hạn/hủy trả suất và chỗ giao trong cùng transaction. Không trả suất của đơn đã kết thúc lần thứ hai.
 - Thanh toán dùng SePay và tài khoản chef đã chốt trên đơn; webhook và xác nhận thủ công giữ luồng hiện tại. Không thu thêm tiền lúc mở bán.
-- Chef được nhận đơn trước. Giờ xuất phát sớm nhất là đầu khung giao trừ thời gian di chuyển (mặc định 15 phút khi thiếu dữ liệu). Giờ chuẩn bị trừ thêm thời gian nấu lâu nhất trong đơn (mặc định 25 phút). Cả hai mốc không sớm hơn giờ mở bán. Chỉ được báo đã giao từ đầu khung. Sau khi bữa mở, khách có thể xác nhận đồng ý nhận sớm để bếp thực hiện ngay. Hệ thống lưu sự đồng ý trong lịch sử đơn và giữ nguyên khung giờ gốc. Đơn đặt trước đã nhận được khách hủy trước hạn hủy, đi kèm yêu cầu hoàn tiền theo luồng hiện tại. Sau hạn, liên hệ bếp/hỗ trợ.
+- Chef được nhận đơn trước. Giờ xuất phát sớm nhất là đầu khung giao trừ thời gian di chuyển (mặc định 15 phút khi thiếu dữ liệu). Giờ chuẩn bị trừ thêm thời gian nấu lâu nhất trong đơn (mặc định 25 phút). Cả hai mốc không sớm hơn giờ mở bán. Chỉ được báo đã giao từ đầu khung. Sau khi bữa mở, khách có thể xác nhận đồng ý nhận sớm để bếp thực hiện ngay. Hệ thống lưu sự đồng ý trong lịch sử đơn và giữ nguyên khung giờ gốc. Đơn đặt trước đã nhận được khách hủy trước hạn hủy, đi kèm yêu cầu hoàn tiền theo luồng hiện tại. Sau hạn, khách vẫn có thể hủy nếu bếp trễ theo quy tắc bên dưới.
 - Đổi giờ mặc định không đổi lịch đã tạo hoặc đơn cũ. Lịch trên đơn đã tạo không đổi. Khung thủ công từ phiên bản cũ được thay bằng khung tự động cho đơn mới; các bản ghi và ảnh chụp lịch trên đơn cũ được giữ nguyên. Giá mới chỉ áp dụng cho đơn mới.
 
 ## Realtime và tác vụ nền
@@ -36,6 +36,17 @@
 ## Theo dõi
 
 Khách có nhóm đặt trước. Bếp lọc đơn theo tiến độ và xem tổng suất từng món theo khung giao. Chờ nhận, cần nấu và đang nấu lần lượt chỉ tính đơn đã thanh toán chờ bếp, đơn đã nhận và đơn đang chuẩn bị. Đơn hoàn thành chỉ tính vào số đã bán. Admin tổng quan có số đơn cần phục vụ, số suất, giá trị đã trả và đơn quá giờ giao, cùng bảng theo ngày/bếp. Giá trị đã nhận trước được ghi rõ và không cộng thành doanh số hoàn thành.
+
+## Bếp chưa phản hồi sau khi nhận tiền
+
+Áp dụng cho đơn đã nhận và đã xác nhận đủ tiền qua SePay hoặc thủ công. Đơn giao ngay bắt đầu tính từ khi xác nhận đủ tiền. Đơn đặt trước tính từ mốc muộn hơn giữa lúc đủ tiền và giờ cần nấu theo lịch gốc. Việc khách đồng ý nhận sớm không rút ngắn thời hạn của bếp.
+
+- Sau 5 phút chưa bấm **Bắt đầu nấu**, hệ thống nhắc bếp một lần.
+- Sau 10 phút hoặc khi hết khung giao, tùy mốc nào đến trước, hệ thống báo khách, bếp và admin. Khách được chọn chờ hoặc hủy kèm yêu cầu hoàn tiền. Khi chỉ còn ít thời gian hoặc tác vụ chạy muộn, hệ thống gửi thẳng cảnh báo quá hạn.
+- Khi hủy, hệ thống kiểm tra lại đơn trong giao dịch, trả suất và voucher, tạo yêu cầu hoàn tiền và báo admin. Bếp thực hiện chuyển tiền lại cho khách rồi gửi bằng chứng theo quy trình đối soát. Trạng thái chờ hoàn tiền không xác nhận khách đã nhận lại tiền.
+- Khi bếp đã chuyển sang đang nấu, quyền hủy do chậm phản hồi kết thúc. Hệ thống không tự hủy các đơn cũ. Đơn đã nhận còn treo khi triển khai cũng được kiểm tra.
+
+Các mốc nằm trong `src/lib/order-timing.ts`. Lịch sử nhắc và cảnh báo dùng bảng `order_events` hiện có. Dịch vụ realtime kiểm tra mỗi 30 giây khi đang chạy. Duy trì lịch gọi `GET /api/cron` mỗi phút theo README để gửi cảnh báo cả khi không có kết nối. Kết quả trả về có `kitchenReminders.reminded` và `kitchenReminders.overdue`. Trang chi tiết cũng kiểm tra bù. Quyền hủy được tính trên máy chủ ngay lúc khách xác nhận, độc lập với thời điểm gửi thông báo.
 
 ## Kiểm thử
 

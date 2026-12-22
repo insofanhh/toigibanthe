@@ -9,7 +9,11 @@ import { CustomerProfile } from "./customer-profile";
 import { CustomerOrders } from "./customer-orders";
 import { CustomerFavorites } from "./customer-favorites";
 import { cartGroups, maxPortions, type CartLine } from "@/lib/cart";
-import { earliestAction, orderTiming } from "@/lib/order-timing";
+import {
+  earliestAction,
+  kitchenResponse,
+  orderTiming,
+} from "@/lib/order-timing";
 import { AppSelect } from "./app-select";
 import { deliverySlotAvailable } from "@/lib/preorder-domain";
 import {
@@ -1686,6 +1690,7 @@ export function OrderCard({
   const { user, toast, refresh, serverDate, serverNow } = useApp();
   const [clock, setClock] = useState(serverNow());
   const receiptLock = useRef(false);
+  const waiting = !chef ? kitchenResponse(o, serverNow()) : null;
   useEffect(() => {
     if (o.status !== "PLACED") return;
     const t = setInterval(() => setClock(serverNow()), 1000);
@@ -1772,8 +1777,15 @@ export function OrderCard({
       )}
       <div className="order-card-footer">
         <div className="order-card-statuses">
-          <span className="status" data-status={o.status}>
-            {ORDER_LABELS[o.status]}
+          <span
+            className="status"
+            data-status={waiting?.overdue ? "PLACED" : o.status}
+          >
+            {waiting?.overdue
+              ? "Bếp phản hồi chậm"
+              : waiting && o.auto_accepted
+                ? "Đã nhận tự động"
+                : ORDER_LABELS[o.status]}
           </span>
           {o.payment_request_status && (
             <span
@@ -1786,6 +1798,14 @@ export function OrderCard({
             </span>
           )}
         </div>
+        {waiting?.overdue && (
+          <Link
+            className="button secondary user-card-action"
+            href={"/orders/" + o.id}
+          >
+            Xem xử lý
+          </Link>
+        )}
         {!chef && o.status === "PLACED" && seconds > 0 && (
           <Link className="button user-card-action" href={"/orders/" + o.id}>
             Thanh toán · {Math.floor(seconds / 60)}:

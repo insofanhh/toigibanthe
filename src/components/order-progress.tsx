@@ -2,7 +2,7 @@
 
 import { useLayoutEffect, useRef, useState } from "react";
 import { Check, ChevronDown } from "lucide-react";
-import { ORDER_LABELS, parseUTC } from "@/lib/domain";
+import { ORDER_EVENT_LABELS, parseUTC } from "@/lib/domain";
 
 type Event = { status: string; note: string; created_at: string };
 const stages = [
@@ -17,25 +17,26 @@ const stages = [
 const stageFor = (status: string) =>
   status === "PAYMENT_REPORTED"
     ? "PLACED"
-    : status === "EARLY_ALLOWED"
+    : ["EARLY_ALLOWED", "COOK_REMINDER", "COOK_OVERDUE"].includes(status)
       ? "ACCEPTED"
       : status;
-const label = (status: string) =>
-  (status === "EARLY_ALLOWED"
-    ? "Khách đồng ý nhận sớm"
-    : ORDER_LABELS[status]) ||
-  (status === "PAYMENT_REPORTED" ? "Khách báo đã chuyển khoản" : status);
 
 export function OrderProgress({
   status,
   events,
   confirmedAt,
+  autoAccepted = false,
 }: {
   confirmedAt?: string | null;
+  autoAccepted?: boolean;
   status: string;
   events: Event[];
 }) {
   const [selected, setSelected] = useState<string | null>(null);
+  const label = (stage: string) =>
+    autoAccepted && stage === "ACCEPTED"
+      ? "Nhận tự động"
+      : ORDER_EVENT_LABELS[stage] || stage;
   if (confirmedAt && !events.some((e) => e.status === "PAID"))
     events = [
       ...events,
@@ -82,12 +83,15 @@ export function OrderProgress({
       if (i < at)
         step
           .querySelector(".progress-line")
-          ?.animate?.([{ transform: "scaleX(0)" }, { transform: "scaleX(1)" }], {
-            duration,
-            delay,
-            easing: "ease-in-out",
-            fill: "backwards",
-          });
+          ?.animate?.(
+            [{ transform: "scaleX(0)" }, { transform: "scaleX(1)" }],
+            {
+              duration,
+              delay,
+              easing: "ease-in-out",
+              fill: "backwards",
+            },
+          );
       step
         .querySelector(".progress-step span")
         ?.animate?.(

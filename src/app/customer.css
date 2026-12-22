@@ -871,6 +871,23 @@ body:has(.main[data-page="cart"]) .toast {
   font-size: 14px;
   overflow-wrap: anywhere;
 }
+.user-kitchen-wait {
+  font-size: 13px;
+  line-height: 1.55;
+  color: #52675a;
+}
+.user-kitchen-wait.is-late {
+  display: grid;
+  gap: 6px;
+  padding: 12px;
+  background: #fff5df;
+  color: #704b12;
+  border-radius: 9px;
+}
+.user-kitchen-wait .text-button {
+  justify-self: start;
+  min-height: 40px;
+}
 .user-order-schedule {
   display: flex;
   align-items: start;

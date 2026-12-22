@@ -337,7 +337,7 @@ export async function receiveSePay(chefId: string, request: Request) {
       order.user_id,
       "order",
       "Thanh toán thành công",
-      `Bếp đã nhận đơn ${order.code}. Thanh toán đã được xác nhận.`,
+      `Hệ thống đã nhận đơn ${order.code}. Bạn sẽ được báo khi bếp bắt đầu nấu.`,
       `/orders/${order.id}`,
       { eventType: "ORDER_PAID" },
     );

@@ -44,6 +44,7 @@ import {
 } from "@/lib/admin-orders-domain";
 import {
   ORDER_LABELS,
+  ORDER_EVENT_LABELS,
   ACTIVE_ORDER_STATUSES,
   PAYMENT_REQUEST_STATUSES,
   PAYMENT_REQUEST_KINDS,
@@ -524,8 +525,7 @@ function OrderDetail({
                 value={q.get("stage")!}
                 options={{
                   all: "Tất cả mốc",
-                  ...ORDER_LABELS,
-                  PAYMENT_REPORTED: "Khách báo đã chuyển",
+                  ...ORDER_EVENT_LABELS,
                 }}
                 onChange={(v) => apply({ stage: v, dpage: "" }, true)}
               />
@@ -552,7 +552,7 @@ function OrderDetail({
               >
                 {d.items.map((e: R) => (
                   <tr key={e.id}>
-                    <td>{ORDER_LABELS[e.status] || e.status}</td>
+                    <td>{ORDER_EVENT_LABELS[e.status] || e.status}</td>
                     <td>{stamp(e.created_at)}</td>
                     <td>
                       {e.actor_name}

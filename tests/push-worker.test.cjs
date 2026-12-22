@@ -175,6 +175,33 @@ test("click validates account and opens the right inbox tab before detail/read",
     "https://toigibanthe.vercel.app/notifications",
   );
 });
+test("kitchen delay alerts take the matching admin to the affected order", async () => {
+  const w = setup();
+  await w.identity("a");
+  w.setActor({ id: "a", role: "admin" });
+  for (const tab of ["orders", "payments"]) {
+    const href = "/admin?tab=" + tab + "&order=abc";
+    await w.event("push", {
+      data: {
+        json: () => ({
+          userId: "a",
+          scope: "admin",
+          category: "order",
+          id: "n1",
+          href,
+        }),
+      },
+    });
+    await w.event("notificationclick", { notification: w.shown.at(-1) });
+    assert.equal(
+      w.navigations.at(-1),
+      "https://toigibanthe.vercel.app" + href + "&notice=n1",
+    );
+  }
+  w.setActor({ id: "a", role: "user" });
+  await w.event("notificationclick", { notification: w.shown.at(-1) });
+  assert.equal(new URL(w.navigations.at(-1)).pathname, "/notifications");
+});
 test("chef and customer pushes open separate inboxes and preserve event groups", async () => {
   const w = setup();
   await w.identity("a");

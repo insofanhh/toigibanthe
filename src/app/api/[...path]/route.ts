@@ -124,6 +124,11 @@ import { cutoffAt, serviceDate } from "@/lib/domain";
 import { goong } from "@/lib/goong";
 import { queueBroadcast, processBroadcasts } from "@/lib/jobs";
 import { processDeliveryReminders } from "@/lib/delivery-reminders";
+import {
+  checkKitchenResponse,
+  processKitchenReminders,
+} from "@/lib/kitchen-reminders";
+import { kitchenResponse } from "@/lib/order-timing";
 import { quoteOrder } from "@/lib/quote";
 import { getReorderOptions } from "@/lib/reorder";
 import { getProductReviews } from "@/lib/product-reviews";
@@ -755,6 +760,13 @@ async function dispatch(req: Request) {
     if (action && method === "GET") {
       await expireOrders();
       const order = await getOrder(action, user);
+      if (kitchenResponse(order, Date.now())?.alert) {
+        // An open order can catch up even while the background service is idle.
+        const alert = await checkKitchenResponse(order.id).catch(() =>
+          console.error("Kitchen reminder failed"),
+        );
+        if (alert) order.kitchen_alert = alert;
+      }
       return {
         order,
         paymentRequests: await listPaymentRequests(action),
@@ -1438,6 +1450,7 @@ async function dispatch(req: Request) {
     await expireOrders();
     await processPreorderReminders();
     const deliveryReminders = await processDeliveryReminders();
+    const kitchenReminders = await processKitchenReminders();
     await processBroadcasts();
     await processPushQueue();
     await exec("DELETE FROM sessions WHERE expires_at<?", [sqlDate()]);
@@ -1450,7 +1463,7 @@ async function dispatch(req: Request) {
     await exec(
       "DELETE FROM outbox_receipts WHERE created_at<DATE_SUB(UTC_TIMESTAMP(),INTERVAL 7 DAY)",
     );
-    return { ok: true, deliveryReminders };
+    return { ok: true, deliveryReminders, kitchenReminders };
   }
   throw new AppError("Không tìm thấy chức năng.", 404);
 }

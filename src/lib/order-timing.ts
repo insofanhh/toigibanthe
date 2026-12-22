@@ -39,3 +39,47 @@ export function earliestAction(order: ScheduledOrder, target: string) {
     return 0;
   return times[target as "PREPARING" | "DELIVERING" | "DELIVERED"];
 }
+
+export const KITCHEN_REMINDER_MS = 5 * 60_000;
+export const KITCHEN_TIMEOUT_MS = 10 * 60_000;
+
+type WaitingOrder = ScheduledOrder & {
+  status: string;
+  payment_status: string;
+  payment_confirmed_at?: string | null;
+  updated_at?: string;
+  delivery_ends_at?: string | null;
+  kitchen_alert?: string | null;
+};
+
+// Consent to an early delivery is optional, not a new deadline for the kitchen.
+export function kitchenResponse(order: WaitingOrder, now: number) {
+  if (
+    order.status !== "ACCEPTED" ||
+    !["PAID_AUTO", "PAID_MANUAL"].includes(order.payment_status)
+  )
+    return null;
+  const confirmed = order.payment_confirmed_at || order.updated_at;
+  if (!confirmed) return null;
+  const paidAt = parseUTC(confirmed).getTime();
+  const schedule = orderTiming({ ...order, early_allowed: false });
+  if (order.was_preorder && !schedule) return null;
+  const start = Math.max(paidAt, schedule?.PREPARING ?? paidAt);
+  const end =
+    schedule && order.delivery_ends_at
+      ? parseUTC(order.delivery_ends_at).getTime()
+      : Infinity;
+  const deadline = Math.min(start + KITCHEN_TIMEOUT_MS, end);
+  if (!Number.isFinite(deadline)) return null;
+  // Once notified, a later edit to the product's prep time cannot revoke the right to cancel.
+  const overdue = order.kitchen_alert === "COOK_OVERDUE" || now >= deadline;
+  const remind = now >= start + KITCHEN_REMINDER_MS;
+  const alert = overdue
+    ? order.kitchen_alert === "COOK_OVERDUE"
+      ? null
+      : "COOK_OVERDUE"
+    : remind && !order.kitchen_alert
+      ? "COOK_REMINDER"
+      : null;
+  return { start, deadline, overdue, alert };
+}

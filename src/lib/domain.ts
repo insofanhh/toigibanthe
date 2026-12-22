@@ -53,6 +53,13 @@ export const ORDER_LABELS: Record<string, string> = {
   EXPIRED: "Hết hạn",
   CANCELLED: "Đã hủy",
 };
+export const ORDER_EVENT_LABELS: Record<string, string> = {
+  ...ORDER_LABELS,
+  COOK_REMINDER: "Đã nhắc bếp",
+  COOK_OVERDUE: "Bếp phản hồi chậm",
+  EARLY_ALLOWED: "Khách đồng ý nhận sớm",
+  PAYMENT_REPORTED: "Khách báo đã chuyển khoản",
+};
 export const ORDER_NEXT: Record<string, string> = {
   PAID: "ACCEPTED",
   ACCEPTED: "PREPARING",
