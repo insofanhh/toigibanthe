@@ -587,7 +587,7 @@ function CartDock({ path }: { path: string }) {
   const { cart } = useApp();
   if (
     !cart.length ||
-    ["/cart", "/checkout"].includes(path) ||
+    ["/cart", "/checkout", "/login", "/reset-password"].includes(path) ||
     path.startsWith("/orders/") ||
     path.startsWith("/admin") ||
     path === "/chef" ||
@@ -1655,10 +1655,8 @@ function Chefs({ id }: { id?: string }) {
 }
 export function NeedLogin() {
   const params = useSearchParams();
-  const next =
-    typeof window === "undefined"
-      ? "/me"
-      : window.location.pathname + (params.size ? "?" + params.toString() : "");
+  const pathname = usePathname();
+  const next = pathname + (params.size ? "?" + params.toString() : "");
   return (
     <Empty
       icon={UserRound}
