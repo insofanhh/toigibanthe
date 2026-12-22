@@ -1,5 +1,7 @@
 "use client";
 import { VoucherChoice } from "./voucher-choice";
+import { DeliveryFeeBreakdown } from "./delivery-fee-breakdown";
+import type { DeliveryPricingQuote } from "@/lib/delivery-pricing";
 import { UserSheet } from "./user-sheet";
 import { CustomerCart } from "./customer-cart";
 import { CustomerOrderDetail } from "./customer-order-detail";
@@ -2210,7 +2212,7 @@ function CheckoutGroup({
     [key] = useState(() => crypto.randomUUID()),
     [pendingAttempt, setPendingAttempt] = useState<any>(null),
     [contactOpen, setContactOpen] = useState(false),
-    [priceAccepted, setPriceAccepted] = useState<number | null>(null),
+    [priceAccepted, setPriceAccepted] = useState<string | null>(null),
     [voucher, setVoucher] = useState(""),
     [quote, setQuote] = useState<{
       items: { menuId: string; price: number; quantity: number }[];
@@ -2218,6 +2220,7 @@ function CheckoutGroup({
       discount: number;
       deliveryFee: number;
       total: number;
+      deliveryPricing?: DeliveryPricingQuote;
     } | null>(null),
     [quoteBusy, setQuoteBusy] = useState(false),
     [quoteError, setQuoteError] = useState(""),
@@ -2399,20 +2402,32 @@ function CheckoutGroup({
     location?.lng,
     voucher,
   ]);
-  const lastQuoted = useRef<{ key: string; total: number } | null>(null);
+  const lastQuoted = useRef<{
+    key: string;
+    total: number;
+    deliveryFee: number;
+  } | null>(null);
+  const [oldDeliveryFee, setOldDeliveryFee] = useState<number | null>(null);
   const [changedTotal, setChangedTotal] = useState(false);
   useEffect(() => {
     if (quote && quoteResponseKey.current === quoteInputKey) {
       if (
         lastQuoted.current?.key === quoteInputKey &&
-        lastQuoted.current.total !== quote.total
-      )
+        (lastQuoted.current.total !== quote.total ||
+          lastQuoted.current.deliveryFee !== quote.deliveryFee)
+      ) {
         setChangedTotal(true);
-      else if (lastQuoted.current?.key !== quoteInputKey) {
+        setOldDeliveryFee(lastQuoted.current.deliveryFee);
+      } else if (lastQuoted.current?.key !== quoteInputKey) {
         setChangedTotal(false);
         setPriceAccepted(null);
+        setOldDeliveryFee(null);
       }
-      lastQuoted.current = { key: quoteInputKey, total: quote.total };
+      lastQuoted.current = {
+        key: quoteInputKey,
+        total: quote.total,
+        deliveryFee: quote.deliveryFee,
+      };
     }
   }, [quote, quoteInputKey]);
   const priceNotice = Boolean(
@@ -2423,7 +2438,9 @@ function CheckoutGroup({
           cart.find((l) => l.dish.menuId === i.menuId)?.dish.price !== i.price,
       )),
   );
-  const pricesChanged = priceNotice && priceAccepted !== quote?.total;
+  const acceptedKey = quote ? quote.total + ":" + quote.deliveryFee : "";
+  const pricesChanged = priceNotice && priceAccepted !== acceptedKey;
+  const zeroTotal = quote?.total === 0;
   if (!user) return <NeedLogin />;
   if (!cart.length) return <Empty title="Giỏ hàng chưa có món" />;
   async function send(payload: any) {
@@ -2474,6 +2491,8 @@ function CheckoutGroup({
       pricesChanged ||
       !location ||
       !quote ||
+      zeroTotal ||
+      quoteResponseKey.current !== quoteInputKey ||
       quoteBusy
     )
       return;
@@ -2488,6 +2507,7 @@ function CheckoutGroup({
       note: f.get("note"),
       voucher: voucher.trim().toUpperCase(),
       expectedTotal: quote.total,
+      expectedDeliveryFee: quote.deliveryFee,
       idempotencyKey: key,
       analytics: analyticsContext(),
     });
@@ -2711,9 +2731,14 @@ function CheckoutGroup({
               <div>
                 <span>Phí giao</span>
                 <strong>
-                  <AnimatedValue>{money(quote.deliveryFee)}</AnimatedValue>
+                  <AnimatedValue>
+                    {quote.deliveryFee === 0
+                      ? "Miễn phí"
+                      : money(quote.deliveryFee)}
+                  </AnimatedValue>
                 </strong>
               </div>
+              <DeliveryFeeBreakdown value={quote.deliveryPricing} />
               {quote.discount > 0 && (
                 <div>
                   <span>Voucher</span>
@@ -2744,6 +2769,12 @@ function CheckoutGroup({
             </Notice>
           )}
           {error && <Notice error>{error}</Notice>}
+          {zeroTotal && (
+            <Notice error>
+              Đơn chưa có số tiền cần thanh toán. Vui lòng bỏ voucher và thử
+              lại.
+            </Notice>
+          )}
           {invalidDelivery && (
             <Notice error>
               Lịch giao đã ngừng nhận hoặc khung đã đầy. Chọn khung khác hoặc
@@ -2755,13 +2786,24 @@ function CheckoutGroup({
               <label className="user-check">
                 <input
                   type="checkbox"
-                  checked={priceAccepted === quote?.total}
+                  checked={priceAccepted === acceptedKey}
                   onChange={(e) =>
-                    setPriceAccepted(e.target.checked ? quote!.total : null)
+                    setPriceAccepted(e.target.checked ? acceptedKey : null)
                   }
                 />
-                Giá đã thay đổi. Tôi đã kiểm tra tổng tiền{" "}
-                {quote && money(quote.total)}.
+                <span>
+                  Giá đã thay đổi. Tôi đã kiểm tra tổng tiền{" "}
+                  {quote && money(quote.total)}.
+                  {oldDeliveryFee !== null &&
+                    quote &&
+                    oldDeliveryFee !== quote.deliveryFee && (
+                      <span>
+                        {" "}
+                        Phí giao {money(oldDeliveryFee)} →{" "}
+                        {money(quote.deliveryFee)}.
+                      </span>
+                    )}
+                </span>
               </label>
             </Notice>
           )}
@@ -2783,6 +2825,8 @@ function CheckoutGroup({
                 awaitingContact ||
                 !location ||
                 !quote ||
+                zeroTotal ||
+                quoteResponseKey.current !== quoteInputKey ||
                 quoteBusy ||
                 invalidDelivery ||
                 mealOpened

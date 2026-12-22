@@ -7575,3 +7575,21 @@ hr {
     min-width: 100%;
   }
 }
+/* Delivery rates use the same form controls and spacing across roles. */
+.delivery-pricing-editor { display:grid; gap:12px; min-width:0; }
+.delivery-pricing-editor h3,.delivery-pricing-editor p { margin:0; }
+.delivery-band { display:grid; gap:8px; padding:12px; border:1px solid var(--border,#e2e7e1); border-radius:10px; }
+.delivery-band-fields { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+.delivery-band label,.delivery-price-preview label { display:grid; gap:6px; min-width:0; font-size:13px; }
+.delivery-band input,.delivery-price-preview input { width:100%; min-width:0; }
+.delivery-price-preview { display:flex; align-items:end; gap:12px; }
+.delivery-price-preview label { flex:1; }
+.delivery-price-preview output { padding-bottom:12px; white-space:nowrap; color:var(--green); }
+.delivery-fee-breakdown { font-size:13px; min-width:0; width:100%; }
+.delivery-fee-breakdown summary { cursor:pointer; color:var(--green); padding:10px 0; }
+.delivery-fee-breakdown > div { display:grid; gap:8px; padding:10px; background:var(--mint,#edf5f0); border-radius:8px; }
+.delivery-fee-breakdown p { display:flex; justify-content:space-between; gap:12px; margin:0; flex-wrap:wrap; }
+.delivery-fee-breakdown small { color:#607367; }
+.delivery-pricing-editor .field-error { font-size:12px; color:#a53525; }
+.delivery-pricing-editor .delivery-pricing-toggle { display:flex; align-items:start; gap:8px; font-size:13px; line-height:1.5; }
+.delivery-pricing-editor .delivery-pricing-toggle input { width:18px; height:18px; min-height:18px; padding:0; margin:0; flex:none; }

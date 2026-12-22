@@ -841,7 +841,7 @@ export function ChefWorkspace() {
               <summary>
                 <MapPin size={20} />
                 <span>
-                  <b>Địa chỉ và vùng giao</b>
+                  <b>Địa chỉ, vùng giao và phí</b>
                   <small>
                     {c.area} · {c.radius_km} km
                   </small>

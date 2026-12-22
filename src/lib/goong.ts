@@ -33,7 +33,14 @@ export async function direction(
     leg = route?.legs?.[0];
   if (!leg)
     throw new AppError("Chưa tìm được đường giao tới địa chỉ này.", 400);
+  if (!Number.isSafeInteger(leg.distance?.value) || leg.distance.value < 0)
+    throw new AppError(
+      "Chưa tính được đường giao. Vui lòng thử lại.",
+      503,
+      "ROUTE_UNAVAILABLE",
+    );
   return {
+    distanceMeters: leg.distance.value as number,
     distanceKm: leg.distance.value / 1000,
     durationSeconds: leg.duration.value,
     polyline: route.overview_polyline?.points || "",

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { deliveryBandsSchema } from "./delivery-pricing";
 export const point = z.object({
   lat: z.number().min(-90).max(90),
   lng: z.number().min(-180).max(180),
@@ -55,6 +56,7 @@ export const checkoutSchema = point.extend({
   voucher: z.string().max(30).optional(),
   idempotencyKey: z.string().min(8).max(100),
   expectedTotal: z.number().int().min(0).optional(),
+  expectedDeliveryFee: z.number().int().min(0).optional(),
   analytics: z
     .object({ sessionId: z.uuid(), source: z.string().max(100).default("") })
     .optional(),
@@ -71,6 +73,20 @@ export const kitchenSettingsSchema = point.extend({
   area: z.string().trim().min(2).max(150),
   radiusKm: z.number().min(0.5).max(20),
   bio: z.string().max(1000),
+  deliveryPricing: z
+    .discriminatedUnion("enabled", [
+      z.object({
+        enabled: z.literal(true),
+        version: z.number().int().min(0),
+        bands: deliveryBandsSchema,
+      }),
+      z.object({
+        enabled: z.literal(false),
+        version: z.number().int().min(0),
+        bands: deliveryBandsSchema.optional(),
+      }),
+    ])
+    .optional(),
 });
 export const productSchema = z.object({
   name: z.string().trim().min(2).max(150),

@@ -1,4 +1,8 @@
 import { nextServiceDate } from "./preorder-domain";
+import {
+  ensureDeliveryPricingSchema,
+  chefDeliveryPricing,
+} from "./delivery-pricing-store";
 import { ensurePreorderSchema } from "./preorder-schema";
 import {
   validateMenuDate,
@@ -75,6 +79,7 @@ export async function adminChefDetail(id: string) {
   };
 }
 export async function chefOverview(user: Actor, date = serviceDate()) {
+  await ensureDeliveryPricingSchema();
   await ensurePreorderSchema();
   validateMenuDate(date);
   const c = await ownedChef(user);
@@ -110,7 +115,7 @@ export async function chefOverview(user: Actor, date = serviceDate()) {
   )[0];
   return {
     date,
-    chef: c,
+    chef: { ...c, deliveryPricing: await chefDeliveryPricing(String(c.id)) },
     products,
     session: session
       ? {

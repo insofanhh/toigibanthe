@@ -1,5 +1,6 @@
 "use client";
 import { AnimatedValue } from "./animated-value";
+import { DeliveryFeeBreakdown } from "./delivery-fee-breakdown";
 import { useState, useEffect, useRef } from "react";
 import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
@@ -454,8 +455,8 @@ export function CustomerOrderDetail({
             <p>{o.address}</p>
           </div>
           <p className="small muted">
-            {Number(o.route_distance_km || o.distance_km).toFixed(1)} km{" "}
-            {o.route_distance_km ? "theo đường đi" : "ước tính"}
+            {Number(o.route_distance_km ?? o.distance_km).toFixed(1)} km{" "}
+            {o.route_distance_km !== null ? "theo đường đi" : "ước tính"}
           </p>
           <button className="text-button" onClick={() => setMap((v) => !v)}>
             <MapPin size={16} />
@@ -490,6 +491,7 @@ export function CustomerOrderDetail({
               <strong>{money(i.quantity * i.unit_price)}</strong>
             </div>
           ))}
+          <DeliveryFeeBreakdown value={data.deliveryPricing} />
           {o.note && <Notice>Ghi chú · {o.note}</Notice>}
           {[
             ["Tiền món", o.subtotal],

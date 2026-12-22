@@ -1,5 +1,6 @@
 "use client";
 import { AppDateInput } from "./app-date-input";
+import { DeliveryFeeBreakdown } from "./delivery-fee-breakdown";
 import { AppSelect } from "./app-select";
 import { AnimatedValue } from "./animated-value";
 import { useEffect, useState } from "react";
@@ -490,6 +491,7 @@ function OrderDetail({
                   Giao: <AnimatedValue>{money(o!.delivery_fee)}</AnimatedValue>{" "}
                   · Tổng: <AnimatedValue>{money(o!.total)}</AnimatedValue>
                 </p>
+                <DeliveryFeeBreakdown value={d.deliveryPricing} />
                 {o!.note && <p>Ghi chú: {o!.note}</p>}
               </Block>
               <Block

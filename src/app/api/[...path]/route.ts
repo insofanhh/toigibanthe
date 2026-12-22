@@ -81,7 +81,6 @@ import {
   loginSchema,
   signupSchema,
   addressSchema,
-  kitchenSettingsSchema,
   point,
 } from "@/lib/validation";
 import {
@@ -130,6 +129,10 @@ import {
 } from "@/lib/kitchen-reminders";
 import { kitchenResponse } from "@/lib/order-timing";
 import { quoteOrder } from "@/lib/quote";
+import {
+  saveKitchenSettings,
+  savedDeliveryPricing,
+} from "@/lib/delivery-pricing-store";
 import { getReorderOptions } from "@/lib/reorder";
 import { getProductReviews } from "@/lib/product-reviews";
 import { getChefReviews } from "@/lib/chef-reviews";
@@ -769,6 +772,7 @@ async function dispatch(req: Request) {
       }
       return {
         order,
+        deliveryPricing: await savedDeliveryPricing(action),
         paymentRequests: await listPaymentRequests(action),
         items: await rows("SELECT * FROM order_items WHERE order_id=?", [
           action,
@@ -848,13 +852,7 @@ async function dispatch(req: Request) {
     if (action === "bank" && method === "POST")
       return saveBank(user, await req.json());
     if (action === "settings" && method === "POST") {
-      const c = await ownedChef(user),
-        b = kitchenSettingsSchema.parse(await req.json());
-      await exec(
-        "UPDATE chefs SET address=?,area=?,lat=?,lng=?,radius_km=?,bio=? WHERE id=?",
-        [b.address, b.area, b.lat, b.lng, b.radiusKm, b.bio, c.id],
-      );
-      return { ok: true };
+      return saveKitchenSettings(user, await req.json());
     }
     if (action === "products" && (method === "POST" || method === "PATCH"))
       return saveProduct(user, await req.json(), id);

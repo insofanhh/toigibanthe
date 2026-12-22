@@ -13,6 +13,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { Button, Notice, PageTitle } from "./app";
+import { DeliveryFeeBreakdown } from "./delivery-fee-breakdown";
 import { useApp, post } from "./providers";
 import { ChefSheet } from "./chef-sheet";
 import { OrderProgress } from "./order-progress";
@@ -217,6 +218,7 @@ export function ChefOrderDetail({
             </p>
           </div>
         </details>
+        <DeliveryFeeBreakdown value={data.deliveryPricing} />
         {o.payment_status === "PARTIAL" && (
           <Notice error>
             Còn thiếu {money(Math.max(0, o.total - Number(o.received_amount)))}.

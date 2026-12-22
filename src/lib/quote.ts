@@ -2,10 +2,16 @@ import { ensureAutomaticDeliverySlots } from "./automatic-delivery";
 import { ensurePreorderSchema } from "./preorder-schema";
 import { validateOrderMenu } from "./preorders";
 import type { DeliverySelection } from "./preorder-domain";
-import { rows, sqlDate, pool } from "./db";
+import { rows, pool } from "./db";
 import { AppError } from "./http";
 import { haversine, effectivePrice, parseUTC, type Actor } from "./domain";
 import { direction } from "./goong";
+import { priceDelivery } from "./delivery-pricing";
+import {
+  ensureDeliveryPricingSchema,
+  chefDeliveryPricing,
+  platformDeliveryPricing,
+} from "./delivery-pricing-store";
 export async function quoteOrder(
   user: Actor,
   input: DeliverySelection & {
@@ -16,6 +22,7 @@ export async function quoteOrder(
   },
 ) {
   await ensurePreorderSchema();
+  await ensureDeliveryPricingSchema();
   await ensureAutomaticDeliverySlots();
   let delivery: Awaited<ReturnType<typeof validateOrderMenu>> = null;
   let chefId = "",
@@ -83,19 +90,12 @@ export async function quoteOrder(
     throw new AppError("Bếp chưa cấu hình tài khoản nhận tiền.");
   if (haversine(input, chef) > chef.radius_km)
     throw new AppError("Địa chỉ nằm ngoài bán kính giao của bếp.");
-  const setting = (
-    await rows<{ value: any }>(
-      'SELECT value FROM platform_settings WHERE id="delivery"',
-    )
-  )[0];
-  const fee =
-    typeof setting?.value === "string"
-      ? JSON.parse(setting.value)
-      : setting?.value || { baseFee: 15000, perKm: 0 };
-  const route = fee.perKm > 0 ? await direction(chef, input) : null;
-  const deliveryFee =
-    fee.baseFee +
-    (fee.perKm > 0 ? Math.ceil(route!.distanceKm) * fee.perKm : 0);
+  const [pricing, fee] = await Promise.all([
+    chefDeliveryPricing(chefId),
+    platformDeliveryPricing(),
+  ]);
+  const route =
+    pricing.enabled || fee.perKm > 0 ? await direction(chef, input) : null;
   let discount = 0;
   if (input.voucher) {
     const v = (
@@ -120,12 +120,22 @@ export async function quoteOrder(
       throw new AppError("Voucher không áp dụng cho đơn này.");
     discount = Math.min(subtotal, v.discount_amount);
   }
+  const calculated = priceDelivery({
+    bands: pricing.enabled ? pricing.bands : null,
+    platform: fee,
+    routeMeters: route?.distanceMeters ?? null,
+    straightLineKm: haversine(input, chef),
+    radiusKm: Number(chef.radius_km),
+    subtotal,
+    voucherAmount: discount,
+  });
   return {
     delivery,
     items: details,
     subtotal,
     discount,
-    deliveryFee,
-    total: subtotal - discount + deliveryFee,
+    deliveryFee: calculated.deliveryFee,
+    total: calculated.total,
+    deliveryPricing: { ...calculated, pricingVersion: pricing.version },
   };
 }

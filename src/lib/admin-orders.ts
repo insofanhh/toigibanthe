@@ -29,6 +29,7 @@ import {
 } from "./order-report-ledger";
 import { ensureSePaySchema } from "./sepay-schema";
 import { ensurePreorderSchema } from "./preorder-schema";
+import { savedDeliveryPricing } from "./delivery-pricing-store";
 import { ensurePaymentRequestSchema } from "./payment-request-store";
 import { ensureOrderReportIndexes } from "./order-report-schema";
 import { analyticsLive, slaSchema } from "./analytics";
@@ -634,6 +635,7 @@ export async function adminOrderDetail(
       order,
       items: items.map(numbers),
       contacts: contacts[0] || {},
+      deliveryPricing: await savedDeliveryPricing(id),
       actions,
       thresholds: ctx.thresholds,
       sla: ctx.sla,

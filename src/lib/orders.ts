@@ -1,4 +1,10 @@
 import { earliestAction, kitchenResponse, orderTiming } from "./order-timing";
+import { priceDelivery, assertDeliveryQuote } from "./delivery-pricing";
+import {
+  ensureDeliveryPricingSchema,
+  chefDeliveryPricing,
+  platformDeliveryPricing,
+} from "./delivery-pricing-store";
 import { ensureAutomaticDeliverySlots } from "./automatic-delivery";
 import { ensurePreorderSchema } from "./preorder-schema";
 import { validateOrderMenu, catalogChanged } from "./preorders";
@@ -46,6 +52,7 @@ export type Checkout = DeliverySelection & {
   voucher?: string;
   idempotencyKey: string;
   expectedTotal?: number;
+  expectedDeliveryFee?: number;
   analytics?: { sessionId: string; source: string };
 };
 export type OrderRecord = {
@@ -240,6 +247,7 @@ export async function expirePendingOrder(db: DB, o: OrderRecord | undefined) {
   return true;
 }
 export async function createOrder(user: Actor, input: Checkout) {
+  await ensureDeliveryPricingSchema();
   let track = true;
   await ensureAnalyticsSchema().catch(() => {
     track = false;
@@ -263,7 +271,17 @@ export async function createOrder(user: Actor, input: Checkout) {
     )
   )[0];
   if (!chef) throw new AppError("Món không còn trong thực đơn.");
-  const route = process.env.GOONG_API_KEY ? await direction(chef, input) : null;
+  const [initialPricing, initialPlatform] = await Promise.all([
+    chefDeliveryPricing(chef.id),
+    platformDeliveryPricing(),
+  ]);
+  const needsRoute = initialPricing.enabled || initialPlatform.perKm > 0;
+  // A fixed platform fee can still be quoted when optional map data is unavailable.
+  const route = needsRoute
+    ? await direction(chef, input)
+    : process.env.GOONG_API_KEY
+      ? await direction(chef, input).catch(() => null)
+      : null;
   try {
     return await transaction(async (db) => {
       const retry = (
@@ -392,29 +410,54 @@ export async function createOrder(user: Actor, input: Checkout) {
         voucherId = String(v.id);
         discount = Math.min(subtotal, Number(v.discount_amount));
       }
-      const setting = (
-        await rows<{ value: unknown }>(
-          'SELECT value FROM platform_settings WHERE id="delivery"',
-          [],
-          db,
-        )
-      )[0];
-      const fee =
-        typeof setting?.value === "string"
-          ? JSON.parse(setting.value)
-          : setting?.value || { baseFee: 15000, perKm: 0 };
-      if (fee.perKm > 0 && !route)
+      const pricing = await chefDeliveryPricing(chef.id, db);
+      const fee = await platformDeliveryPricing(db);
+      if ((pricing.enabled || fee.perKm > 0) && !route)
         throw new AppError(
-          "Chưa tính được tuyến đường để xác định phí giao. Vui lòng thử lại.",
-          503,
+          "Phí giao đã thay đổi. Vui lòng tải lại báo giá.",
+          409,
+          "QUOTE_CHANGED",
         );
-      const deliveryFee =
-          Number(fee.baseFee) +
-          Math.ceil(route?.distanceKm || 0) * Number(fee.perKm),
-        total = subtotal - discount + deliveryFee;
+      const calculated = priceDelivery({
+        bands: pricing.enabled ? pricing.bands : null,
+        platform: fee,
+        routeMeters: route?.distanceMeters ?? null,
+        straightLineKm: distance,
+        radiusKm: Number(c.radius_km),
+        subtotal,
+        voucherAmount: discount,
+      });
+      const { deliveryFee, total } = calculated;
+      if (
+        pricing.enabled &&
+        (input.expectedDeliveryFee === undefined ||
+          input.expectedTotal === undefined)
+      )
+        throw new AppError(
+          "Vui lòng tải lại và xác nhận phí giao trước khi đặt.",
+          409,
+          "QUOTE_CHANGED",
+        );
+      if (
+        input.expectedDeliveryFee !== undefined &&
+        input.expectedTotal !== undefined
+      )
+        assertDeliveryQuote(
+          {
+            deliveryFee: input.expectedDeliveryFee,
+            total: input.expectedTotal,
+          },
+          calculated,
+        );
       if (input.expectedTotal !== undefined && input.expectedTotal !== total)
         throw new AppError(
           "Giá hoặc phí giao đã thay đổi. Hãy xem lại tổng tiền trước khi đặt.",
+        );
+      if (total === 0)
+        throw new AppError(
+          "Đơn chưa có số tiền cần thanh toán. Vui lòng bỏ voucher và thử lại.",
+          400,
+          "ZERO_TOTAL",
         );
       const id = randomUUID(),
         code = randomBytes(5).toString("hex").toUpperCase(),
@@ -440,9 +483,9 @@ export async function createOrder(user: Actor, input: Checkout) {
           c.lat,
           c.lng,
           distance,
-          route?.distanceKm || null,
-          route?.durationSeconds || null,
-          route?.polyline || null,
+          route?.distanceKm ?? null,
+          route?.durationSeconds ?? null,
+          route?.polyline ?? null,
           c.bank_bin,
           c.bank_name || "",
           c.account_no,
@@ -454,6 +497,17 @@ export async function createOrder(user: Actor, input: Checkout) {
           sqlDate(new Date(deadline)),
           now,
           now,
+        ],
+        db,
+      );
+      await exec(
+        "INSERT INTO order_delivery_pricing (order_id,source,pricing_version,route_meters,breakdown) VALUES (?,?,?,?,?)",
+        [
+          id,
+          calculated.source,
+          pricing.version,
+          calculated.routeMeters,
+          JSON.stringify({ ...calculated, pricingVersion: pricing.version }),
         ],
         db,
       );

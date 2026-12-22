@@ -1,5 +1,10 @@
 "use client";
 import { ChefWorkspace } from "./chef-workspace";
+import {
+  DeliveryPricingEditor,
+  pricingDraft,
+  draftBands,
+} from "./delivery-pricing-editor";
 import { AppDateInput } from "./app-date-input";
 import { AppSelect } from "./app-select";
 import {
@@ -386,6 +391,11 @@ export function KitchenSettings({
     lng: Number(chef.lng),
   });
   const [locationBusy, setLocationBusy] = useState(false);
+  const [pricing, setPricing] = useState(() =>
+    pricingDraft(chef.deliveryPricing),
+  );
+  const [radius, setRadius] = useState(Number(chef.radius_km));
+  const invalidPricing = pricing.enabled && !draftBands(pricing).success;
   const [busy, setBusy] = useState(false),
     [error, setError] = useState("");
   return (
@@ -393,20 +403,29 @@ export function KitchenSettings({
       className="panel form narrow"
       onSubmit={async (event) => {
         event.preventDefault();
-        if (!location || locationBusy || busy) return;
+        if (!location || locationBusy || busy || invalidPricing) return;
         const fields = new FormData(event.currentTarget);
         setBusy(true);
         setError("");
         try {
-          await post("chef/settings", {
+          const result = await post("chef/settings", {
             ...location,
             area: location.area || fields.get("area"),
             radiusKm: Number(fields.get("radius")),
             bio: fields.get("bio"),
+            deliveryPricing: {
+              enabled: pricing.enabled,
+              version: pricing.version,
+              ...(pricing.enabled ? { bands: draftBands(pricing).data } : {}),
+            },
           });
+          setPricing((p) => ({
+            ...p,
+            version: result.deliveryPricing.version,
+          }));
           onSave();
           refresh();
-          toast("Đã lưu vị trí và vùng giao của bếp.");
+          toast("Đã lưu cài đặt bếp.");
         } catch (e) {
           setError((e as Error).message);
         } finally {
@@ -422,6 +441,7 @@ export function KitchenSettings({
         <input
           name="radius"
           defaultValue={chef.radius_km}
+          onChange={(e) => setRadius(Number(e.target.value))}
           type="number"
           min="0.5"
           max="20"
@@ -430,6 +450,12 @@ export function KitchenSettings({
           disabled={busy}
         />
       </Field>
+      <DeliveryPricingEditor
+        value={pricing}
+        onChange={setPricing}
+        disabled={busy}
+        radiusKm={radius}
+      />
       <KitchenLocationPicker
         value={location}
         onChange={setKitchenLocation}
@@ -447,7 +473,10 @@ export function KitchenSettings({
         />
       </Field>
       {error && <Notice error>{error}</Notice>}
-      <Button type="submit" disabled={busy || locationBusy || !location}>
+      <Button
+        type="submit"
+        disabled={busy || locationBusy || !location || invalidPricing}
+      >
         {busy ? "Đang lưu…" : "Lưu cài đặt"}
       </Button>
     </form>
