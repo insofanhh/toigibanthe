@@ -401,6 +401,9 @@
   display: grid;
   gap: 14px;
 }
+.user-cart .user-cart-fee-note {
+  margin-top: 16px;
+}
 .user-cart .user-cart-group {
   margin: 0;
   padding: 16px;

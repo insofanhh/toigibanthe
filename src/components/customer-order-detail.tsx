@@ -1,4 +1,5 @@
 "use client";
+import { ToppingDetails } from "./topping-choice";
 import { AnimatedValue } from "./animated-value";
 import { DeliveryFeeBreakdown } from "./delivery-fee-breakdown";
 import { useState, useEffect, useRef } from "react";
@@ -487,6 +488,11 @@ export function CustomerOrderDetail({
               <img src={i.image_url} alt="" loading="lazy" />
               <span>
                 {i.quantity} × {i.name}
+                <ToppingDetails
+                  items={i.toppings}
+                  prices
+                  plain={data.items.some((p: any) => p.toppings?.length)}
+                />
               </span>
               <strong>{money(i.quantity * i.unit_price)}</strong>
             </div>
@@ -545,7 +551,7 @@ export function CustomerOrderDetail({
             >
               <h2>Đánh giá bữa ăn</h2>
               <p className="small muted">
-                {data.items.map((i: any) => i.name).join(" · ")}
+                {[...new Set(data.items.map((i: any) => i.name))].join(" · ")}
               </p>
               <div
                 className="user-rating"

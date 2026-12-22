@@ -1,3 +1,4 @@
+import { ensureProductDeletionSchema } from "./product-deletion-schema";
 import { z } from "zod";
 import { rows, exec, sqlDate, transaction } from "./db";
 import { AppError } from "./http";
@@ -142,7 +143,7 @@ async function loadFacts(f: ChefFilter, now: Date) {
       CASE WHEN c.lat BETWEEN -90 AND 90 AND c.lng BETWEEN -180 AND 180 AND (c.lat<>0 OR c.lng<>0) THEN CONCAT(ROUND(c.lat*50),':',ROUND(c.lng*50)) ELSE 'unknown' END region,
       (SELECT MIN(a.created_at) FROM audit_logs a WHERE a.entity_id=c.id AND a.action='chef.status' AND JSON_UNQUOTE(JSON_EXTRACT(a.detail,'$.status'))='approved') approved_at,
       COALESCE((SELECT MAX(a.created_at) FROM audit_logs a WHERE a.entity_id=c.id AND a.action='chef.application'),c.created_at) submitted_at,
-      (SELECT COUNT(*) FROM products p WHERE p.chef_id=c.id AND p.active=TRUE) products,
+      (SELECT COUNT(*) FROM products p WHERE p.chef_id=c.id AND p.active=TRUE AND NOT EXISTS (SELECT 1 FROM product_deletions d WHERE d.product_id=p.id)) products,
       EXISTS(SELECT 1 FROM kitchen_sessions k WHERE k.chef_id=c.id AND k.service_date=? AND k.is_open=TRUE) is_open
       FROM chefs c JOIN users u ON u.id=c.user_id WHERE ${s.sql}`,
         [today, ...s.values],
@@ -299,6 +300,7 @@ export async function adminChefAnalytics(
   params: URLSearchParams,
   now = new Date(),
 ) {
+  await ensureProductDeletionSchema();
   if (!["summary", "trends", "operations", "list"].includes(section))
     throw new AppError("Báo cáo bếp không hợp lệ.", 404);
   const f = parse(params, now),
@@ -500,6 +502,7 @@ export async function adminChefDetailReport(
   params: URLSearchParams,
   now = new Date(),
 ) {
+  await ensureProductDeletionSchema();
   const f = parse(params, now),
     tab = params.get("panel") || "overview";
   if (!Object.hasOwn(CHEF_DETAIL_TABS, tab))
@@ -563,7 +566,7 @@ export async function adminChefDetailReport(
       return {
         chef,
         ...(await paginate(
-          "SELECT p.id,p.name,p.price,p.image_url,p.active,p.rating,p.rating_count FROM products p WHERE p.chef_id=?",
+          "SELECT p.id,p.name,p.price,p.image_url,p.active,p.rating,p.rating_count,(SELECT deleted_at FROM product_deletions d WHERE d.product_id=p.id) deleted_at FROM products p WHERE p.chef_id=?",
           [id],
           "p.active DESC,p.name,p.id",
         )),
@@ -572,7 +575,7 @@ export async function adminChefDetailReport(
     return {
       chef,
       ...(await paginate(
-        `SELECT m.id,m.meal_id,m.stock,m.enabled,m.cutoff_at,p.id product_id,p.name,p.image_url,p.active,p.price,k.service_date,k.is_open FROM daily_menu m JOIN kitchen_sessions k ON k.id=m.session_id JOIN products p ON p.id=m.product_id WHERE k.chef_id=? AND k.service_date>=? AND k.service_date<=?${f.meal ? " AND m.meal_id=?" : ""}`,
+        `SELECT m.id,m.meal_id,m.stock,m.enabled,m.cutoff_at,p.id product_id,p.name,p.image_url,p.active,p.price,(SELECT deleted_at FROM product_deletions d WHERE d.product_id=p.id) deleted_at,k.service_date,k.is_open FROM daily_menu m JOIN kitchen_sessions k ON k.id=m.session_id JOIN products p ON p.id=m.product_id WHERE k.chef_id=? AND k.service_date>=? AND k.service_date<=?${f.meal ? " AND m.meal_id=?" : ""}`,
         [id, f.from, f.to, ...mealValues],
         "k.service_date DESC,m.cutoff_at DESC,m.id",
       )),

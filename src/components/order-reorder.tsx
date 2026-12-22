@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { ToppingDetails } from "./topping-choice";
 import { LoaderCircle, RotateCcw } from "lucide-react";
 import { useApp, request } from "./providers";
 import { useLoad, Notice } from "./app";
@@ -38,11 +39,13 @@ export function HistoryReorder({ orderId }: { orderId: string }) {
       });
       if (operation.signal.aborted) return;
       const choices = [
-        ...new Map(fresh.options.map((o) => [o.productId, o])).values(),
+        ...new Map(
+          fresh.options.map((o) => [o.itemId || o.productId, o]),
+        ).values(),
       ];
       setOptions(choices);
       const choice = productId
-        ? choices.find((o) => o.productId === productId)
+        ? choices.find((o) => (o.itemId || o.productId) === productId)
         : choices.length === 1
           ? choices[0]
           : undefined;
@@ -87,9 +90,10 @@ export function HistoryReorder({ orderId }: { orderId: string }) {
         <div className="history-reorder-choices" aria-label="Chọn món đặt lại">
           <p className="muted small">Chọn món muốn đặt lại</p>
           {options.map((o) => (
-            <div key={o.productId}>
+            <div key={o.itemId || o.productId}>
               <span>
                 {o.name}
+                <ToppingDetails items={o.toppings} />
                 {!o.eligible && <small>{o.reason}</small>}
               </span>
               <button
@@ -98,7 +102,7 @@ export function HistoryReorder({ orderId }: { orderId: string }) {
                 aria-label={`Đặt lại ${o.name}`}
                 aria-disabled={!o.eligible}
                 disabled={checking}
-                onClick={() => void check(o.productId)}
+                onClick={() => void check(o.itemId || o.productId)}
               >
                 Đặt lại
               </button>
@@ -148,7 +152,7 @@ export function OrderReorder({
     };
   }, [path, reload]);
 
-  async function reorder(productId: string) {
+  async function reorder(productId: string, itemId: string) {
     if (!path) {
       toast("Chọn địa chỉ giao để kiểm tra điều kiện đặt lại.");
       setLocationOpen(true);
@@ -158,14 +162,16 @@ export function OrderReorder({
     const operation = new AbortController();
     controller.current?.abort();
     controller.current = operation;
-    setChecking(productId);
+    setChecking(itemId);
     try {
       const fresh = await request<ReorderResult>(path, {
         signal: operation.signal,
       });
       if (operation.signal.aborted) return;
       setData(fresh);
-      const option = fresh.options.find((o) => o.productId === productId);
+      const option = fresh.options.find((o) =>
+        o.itemId ? o.itemId === itemId : o.productId === productId,
+      );
       if (!option?.eligible || !option.href) {
         toast(option?.reason || "Món hiện không đủ điều kiện đặt lại.");
         return;
@@ -191,8 +197,8 @@ export function OrderReorder({
         </Notice>
       )}
       {items.map((item) => {
-        const option = data?.options.find(
-          (o) => o.productId === item.product_id,
+        const option = data?.options.find((o) =>
+          o.itemId ? o.itemId === item.id : o.productId === item.product_id,
         );
         const expired =
           option?.cutoffAt && new Date(option.cutoffAt).getTime() <= now;
@@ -206,7 +212,12 @@ export function OrderReorder({
         const descriptionId = `reorder-reason-${item.id}`;
         return (
           <div className="order-reorder-item" key={item.id}>
-            {items.length > 1 && <strong>{item.name}</strong>}
+            {items.length > 1 && (
+              <strong>
+                {item.name}
+                <ToppingDetails items={option?.toppings} />
+              </strong>
+            )}
             {/* Unavailable buttons remain clickable to explain the validation reason. */}
             <button
               type="button"
@@ -215,14 +226,14 @@ export function OrderReorder({
               aria-disabled={!eligible}
               aria-describedby={reason ? descriptionId : undefined}
               disabled={checking !== null || (loading && !data && !!location)}
-              onClick={() => void reorder(item.product_id)}
+              onClick={() => void reorder(item.product_id, item.id)}
             >
-              {checking === item.product_id ? (
+              {checking === item.id ? (
                 <LoaderCircle size={17} className="spin" />
               ) : (
                 <RotateCcw size={17} />
               )}
-              {checking === item.product_id ? "Đang kiểm tra…" : "Đặt lại"}
+              {checking === item.id ? "Đang kiểm tra…" : "Đặt lại"}
             </button>
             {reason && (
               <p className="muted small" id={descriptionId}>

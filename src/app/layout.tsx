@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Providers } from "@/components/providers";
 import { MobileZoomGuard } from "@/components/mobile-zoom-guard";
 import { BrandSessionProvider } from "@/components/brand-symbol";
+import { BrandLoadingProvider } from "@/components/brand-loading";
 import "./globals.css";
 export const metadata: Metadata = {
   title: { default: "Tôi gì, bạn đó!", template: "%s · Tôi gì, bạn đó!" },
@@ -36,7 +37,9 @@ export default function RootLayout({
       <body>
         <MobileZoomGuard />
         <BrandSessionProvider>
-          <Providers>{children}</Providers>
+          <BrandLoadingProvider>
+            <Providers>{children}</Providers>
+          </BrandLoadingProvider>
         </BrandSessionProvider>
       </body>
     </html>

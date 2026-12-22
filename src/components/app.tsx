@@ -1,4 +1,5 @@
 "use client";
+import { useCartAvailability } from "./use-cart-availability";
 import { VoucherChoice } from "./voucher-choice";
 import { DeliveryFeeBreakdown } from "./delivery-fee-breakdown";
 import type { DeliveryPricingQuote } from "@/lib/delivery-pricing";
@@ -10,7 +11,17 @@ import { ScopedNotifications } from "./scoped-notifications";
 import { CustomerProfile } from "./customer-profile";
 import { CustomerOrders } from "./customer-orders";
 import { CustomerFavorites } from "./customer-favorites";
-import { cartGroups, maxPortions, type CartLine } from "@/lib/cart";
+import { ToppingSheet, ToppingDetails } from "./topping-choice";
+import { toppingKey, type PricedLine } from "@/lib/toppings";
+import {
+  cartGroups,
+  roomFor,
+  linePrice,
+  lineKey,
+  orderInput,
+  quoteFor,
+  type CartLine,
+} from "@/lib/cart";
 import {
   earliestAction,
   kitchenResponse,
@@ -29,6 +40,7 @@ import { deliveryTime, displayServiceDate } from "@/lib/preorder-domain";
 import { serviceDate, parseUTC } from "@/lib/domain";
 import { AnimatedValue } from "./animated-value";
 import { AppIcon, BrandSymbol } from "./brand-symbol";
+import { BrandLoading } from "./brand-loading";
 import { PendingVerification } from "./email-verification";
 import { ApiResponseError } from "@/lib/api-response";
 import {
@@ -123,11 +135,11 @@ import {
 } from "@/lib/domain";
 const ChefDashboard = dynamic(
   () => import("./dashboard").then((m) => m.ChefDashboard),
-  { loading: () => <div className="loading">Đang tải bếp…</div> },
+  { loading: () => <BrandLoading label="Đang tải bếp…" /> },
 );
 const AdminDashboard = dynamic(
   () => import("./dashboard").then((m) => m.AdminDashboard),
-  { loading: () => <div className="loading">Đang tải quản trị…</div> },
+  { loading: () => <BrandLoading label="Đang tải quản trị…" /> },
 );
 const ChefApplication = dynamic(() =>
   import("./dashboard").then((m) => m.ChefApplication),
@@ -607,7 +619,7 @@ function CartDock({ path }: { path: string }) {
     return null;
   const groups = cartGroups(cart);
   const count = cart.reduce((a, x) => a + x.quantity, 0),
-    total = cart.reduce((a, x) => a + x.quantity * x.dish.price, 0);
+    total = cart.reduce((a, x) => a + x.quantity * linePrice(x), 0);
   return (
     <Link href="/cart" className="cart-dock">
       <span className="cart-count">
@@ -687,7 +699,7 @@ export function App({ pathname: path }: { pathname: string }) {
     path === "/admin" ||
     path === "/checkout";
   if ((privatePage || path === "/login") && !authReady)
-    content = <PageLoading label="Đang tải tài khoản…" />;
+    content = <BrandLoading label="Đang tải tài khoản…" />;
   else if ((privatePage || path === "/login") && authError && !user)
     content = (
       <Notice error>
@@ -695,7 +707,7 @@ export function App({ pathname: path }: { pathname: string }) {
       </Notice>
     );
   else if ((path === "/cart" || path === "/checkout") && !storageReady)
-    content = <PageLoading label="Đang tải giỏ hàng…" />;
+    content = <BrandLoading label="Đang tải giỏ hàng…" />;
   return (
     <>
       {path === "/" && <Header />}
@@ -860,6 +872,7 @@ export function DishCard({
     liveOptions || [],
     serviceDate(new Date(serverNow())),
   );
+  const [custom, setCustom] = useState<Dish | null>(null);
   useEffect(() => setLiked(dish.liked), [dish.liked]);
   if (dish.options && !liveOptions?.length) return null;
   if (!dish.options && dish.mode === "WAITING") return null;
@@ -882,6 +895,7 @@ export function DishCard({
   }
   return (
     <article className="dish-card">
+      {custom && <ToppingSheet dish={custom} onClose={() => setCustom(null)} />}
       <div className="dish-photo">
         <Link href={dishHref(dish)}>
           <Image
@@ -987,8 +1001,10 @@ export function DishCard({
             className="add-button"
             onClick={() => {
               const current = regularDish(dish, new Date(serverNow()));
-              if (current) add(current);
-              else router.push(dishHref(dish));
+              if (current) {
+                if (current.hasToppings) setCustom(current);
+                else add(current);
+              } else router.push(dishHref(dish));
             }}
             aria-label={availability.action + " " + dish.name}
           >
@@ -1436,12 +1452,29 @@ function DishList({ path }: { path: string }) {
 function DishDetail({ id }: { id: string }) {
   const params = useSearchParams(),
     menuId = params.get("menu"),
+    [custom, setCustom] = useState<Dish | null>(null),
     [choosing, setChoosing] = useState(false),
     { location, revision, add, user, serverNow } = useApp(),
     { data, error, loading, reload } = useLoad<Feed>(
       feedPath(location, "&product=" + encodeURIComponent(id)),
       [revision],
     );
+  const reorder = params.get("reorder"),
+    portion = params.get("portion");
+  const prior = useLoad<import("@/lib/reorder").ReorderResult>(
+    reorder && portion && location
+      ? "orders/" +
+          encodeURIComponent(reorder) +
+          "/reorder?lat=" +
+          location.lat +
+          "&lng=" +
+          location.lng
+      : null,
+    [revision],
+  );
+  const initial = prior.data?.options.find(
+    (x) => x.itemId === portion && x.productId === id,
+  )?.toppings;
   const d = data?.dishes.find(
     (d) =>
       d.id === id &&
@@ -1466,12 +1499,16 @@ function DishDetail({ id }: { id: string }) {
       });
     }
   }, [d?.menuId, location, user?.role]);
-  if (loading && !data) return <LoadingCards />;
+  if (
+    (loading && !data) ||
+    (reorder && portion && prior.loading && !prior.data)
+  )
+    return <LoadingCards />;
   if (error) return <Notice error>{error}</Notice>;
   if (!d)
     return (
       <Empty
-        title="Món hiện chưa nhận đặt"
+        title="Món đã ngừng bán hoặc chưa nhận đặt"
         body="Món có thể đã hết suất, hết giờ bữa hoặc ngoài bán kính giao."
       >
         <Link href="/" className="button">
@@ -1553,6 +1590,17 @@ function DishDetail({ id }: { id: string }) {
           <h3>Thành phần & lưu ý</h3>
           <p>{d.ingredients || "Liên hệ bếp nếu bạn có dị ứng thực phẩm."}</p>
 
+          {reorder &&
+            portion &&
+            (initial?.length ? (
+              <p className="muted small">
+                Lần trước
+                <ToppingDetails items={initial} prices />
+                Kiểm tra lại topping khi thêm món.
+              </p>
+            ) : prior.error ? (
+              <Notice error>{prior.error}</Notice>
+            ) : null)}
           <div className="dish-order-actions">
             {current && (
               <Button
@@ -1562,7 +1610,11 @@ function DishDetail({ id }: { id: string }) {
                     new Date(serverNow()),
                     menuId || undefined,
                   );
-                  if (available) add(available);
+                  if (available) {
+                    if (available.hasToppings || initial?.length)
+                      setCustom(available);
+                    else add(available);
+                  }
                 }}
               >
                 <Plus size={18} /> Thêm vào giỏ · {money(current.price)}
@@ -1577,7 +1629,15 @@ function DishDetail({ id }: { id: string }) {
               </Button>
             )}
           </div>
+          {custom && (
+            <ToppingSheet
+              dish={custom}
+              initial={initial}
+              onClose={() => setCustom(null)}
+            />
+          )}
           <MenuChoice
+            initial={initial}
             dish={d}
             open={choosing}
             onClose={() => setChoosing(false)}
@@ -1741,7 +1801,22 @@ export function OrderCard({
         <div className="order-card-info">
           <strong>{chef ? o.recipient || o.chef_name : o.chef_name}</strong>
           {o.dish_names?.length > 0 && (
-            <p className="order-dish-names">{o.dish_names.join(" · ")}</p>
+            <p className="order-dish-names">
+              {o.portions?.some((p: any) => p.toppings?.length)
+                ? o.portions
+                    .map(
+                      (p: any) =>
+                        p.quantity +
+                        " × " +
+                        p.name +
+                        (p.toppings?.length
+                          ? " + " +
+                            p.toppings.map((t: any) => t.name).join(", ")
+                          : ""),
+                    )
+                    .join(" · ")
+                : o.dish_names.join(" · ")}
+            </p>
           )}
           {Number(o.item_quantity) > 0 && (
             <span className="order-item-count">
@@ -2132,16 +2207,16 @@ export function PortionPicker({
   line: CartLine;
   disabled?: boolean;
 }) {
-  const { setQuantity } = useApp();
+  const { setQuantity, cart } = useApp();
   const { dish, quantity, groupId } = line;
-  const limit = maxPortions(dish.stock);
+  const limit = roomFor(cart, dish, lineKey(line));
   return (
     <div className="portion-picker">
       <div className="quantity">
         <button
           type="button"
           disabled={disabled}
-          onClick={() => setQuantity(groupId, dish.menuId, quantity - 1)}
+          onClick={() => setQuantity(groupId, lineKey(line), quantity - 1)}
           aria-label="Giảm số lượng"
         >
           <Minus size={14} />
@@ -2152,7 +2227,7 @@ export function PortionPicker({
         <button
           type="button"
           disabled={disabled || quantity >= limit}
-          onClick={() => setQuantity(groupId, dish.menuId, quantity + 1)}
+          onClick={() => setQuantity(groupId, lineKey(line), quantity + 1)}
           aria-label="Tăng số lượng"
         >
           <Plus size={14} />
@@ -2215,7 +2290,7 @@ function CheckoutGroup({
     [priceAccepted, setPriceAccepted] = useState<string | null>(null),
     [voucher, setVoucher] = useState(""),
     [quote, setQuote] = useState<{
-      items: { menuId: string; price: number; quantity: number }[];
+      items: PricedLine[];
       subtotal: number;
       discount: number;
       deliveryFee: number;
@@ -2225,6 +2300,16 @@ function CheckoutGroup({
     [quoteBusy, setQuoteBusy] = useState(false),
     [quoteError, setQuoteError] = useState(""),
     [quoteRevision, setQuoteRevision] = useState(0);
+  const availability = useCartAvailability(cart, user?.id, revision);
+  const deletedItems = cart.filter((l) =>
+    availability.unavailableMenuIds.includes(l.dish.menuId),
+  );
+  const missingExtras = cart.filter((l) => availability.missing(l).length);
+  const cartBlocked =
+    missingExtras.length > 0 ||
+    availability.checking ||
+    !!availability.error ||
+    deletedItems.length > 0;
   const locked = useRef(false);
   const attemptStorage = "tgbd-checkout:" + user?.id + ":" + groupId;
   const firstDish = cart[0]?.dish;
@@ -2312,9 +2397,7 @@ function CheckoutGroup({
     expectedPreorder: firstDish?.mode === "PREORDER",
   };
   const selectionKey = JSON.stringify(deliverySelection);
-  const itemsKey = JSON.stringify(
-    cart.map((x) => ({ menuId: x.dish.menuId, quantity: x.quantity })),
-  );
+  const itemsKey = JSON.stringify(cart.map(orderInput));
   const quoteResponseKey = useRef("");
   useEffect(() => {
     if (user && cart.length)
@@ -2328,7 +2411,7 @@ function CheckoutGroup({
     let cancelled = false;
     setQuote(null);
     setQuoteError("");
-    if (!user || !location || !cart.length || mealOpened) {
+    if (!user || !location || !cart.length || mealOpened || cartBlocked) {
       setQuoteBusy(false);
       return;
     }
@@ -2348,7 +2431,10 @@ function CheckoutGroup({
           }
         })
         .catch((e) => {
-          if (!cancelled) setQuoteError(e.message);
+          if (!cancelled) {
+            const line = cart.find((l) => lineKey(l) === e.lineId);
+            setQuoteError((line ? line.dish.name + " · " : "") + e.message);
+          }
         })
         .finally(() => {
           if (!cancelled) setQuoteBusy(false);
@@ -2368,6 +2454,8 @@ function CheckoutGroup({
     voucher,
     quoteRevision,
     revision,
+    availability.version,
+    cartBlocked,
   ]);
   const finish = (id: string) => {
     try {
@@ -2433,12 +2521,23 @@ function CheckoutGroup({
   const priceNotice = Boolean(
     quote &&
     (changedTotal ||
-      quote.items.some(
-        (i) =>
-          cart.find((l) => l.dish.menuId === i.menuId)?.dish.price !== i.price,
-      )),
+      cart.some((l) => {
+        const i = quoteFor(l, quote.items);
+        return (
+          !i ||
+          linePrice(l) !== i.price ||
+          toppingKey(l.toppings) !== toppingKey(i.toppings)
+        );
+      })),
   );
-  const acceptedKey = quote ? quote.total + ":" + quote.deliveryFee : "";
+  const acceptedKey = quote
+    ? JSON.stringify([
+        quoteInputKey,
+        quote.total,
+        quote.deliveryFee,
+        quote.items.map((i) => i.selection),
+      ])
+    : "";
   const pricesChanged = priceNotice && priceAccepted !== acceptedKey;
   const zeroTotal = quote?.total === 0;
   if (!user) return <NeedLogin />;
@@ -2463,6 +2562,8 @@ function CheckoutGroup({
       const result = await post("orders", payload);
       finish(result.id);
     } catch (e) {
+      if (e instanceof ApiResponseError && e.code === "TOPPING_UNAVAILABLE")
+        availability.retry();
       if (e instanceof ApiResponseError && e.status >= 400 && e.status < 500) {
         try {
           sessionStorage.removeItem(attemptStorage);
@@ -2486,6 +2587,7 @@ function CheckoutGroup({
       locked.current ||
       busy ||
       awaitingContact ||
+      cartBlocked ||
       invalidDelivery ||
       mealOpened ||
       pricesChanged ||
@@ -2499,7 +2601,10 @@ function CheckoutGroup({
     const f = new FormData(e.currentTarget);
     void send({
       ...deliverySelection,
-      items: cart.map((x) => ({ menuId: x.dish.menuId, quantity: x.quantity })),
+      items: cart.map((x) => ({
+        ...orderInput(x),
+        expectedSelection: quoteFor(x, quote.items)?.selection,
+      })),
       ...location,
       address: location.address,
       recipient: f.get("recipient"),
@@ -2519,6 +2624,46 @@ function CheckoutGroup({
         subtitle={cart[0].dish.chefName}
         back
       />
+      {missingExtras.map((l) => (
+        <Notice key={lineKey(l)} error>
+          {l.dish.name} · Hết{" "}
+          {availability
+            .missing(l)
+            .map((t) => t.name)
+            .join(", ")}
+          .{" "}
+          <Link
+            href={
+              "/cart?group=" +
+              encodeURIComponent(groupId) +
+              "&edit=" +
+              encodeURIComponent(lineKey(l))
+            }
+          >
+            Sửa topping
+          </Link>
+        </Notice>
+      ))}
+      {deletedItems.length > 0 && (
+        <Notice error>
+          {deletedItems.map((l) => l.dish.name + " đã ngừng bán").join(", ")}.{" "}
+          <Link href={"/cart?group=" + encodeURIComponent(groupId)}>
+            Sửa giỏ hàng
+          </Link>
+        </Notice>
+      )}
+      {availability.error && (
+        <Notice error>
+          {availability.error}{" "}
+          <button
+            type="button"
+            className="text-button"
+            onClick={availability.retry}
+          >
+            Thử lại
+          </button>
+        </Notice>
+      )}
       {pendingAttempt && !busy && (
         <Notice>
           Đang kiểm tra đơn vừa tạo. Nếu đã chuyển tiền, đừng chuyển lại.
@@ -2684,7 +2829,7 @@ function CheckoutGroup({
             chefId={firstDish.chefId}
             subtotal={
               quote?.subtotal ??
-              cart.reduce((s, l) => s + l.quantity * l.dish.price, 0)
+              cart.reduce((s, l) => s + l.quantity * linePrice(l), 0)
             }
             value={voucher}
             onChange={setVoucher}
@@ -2706,15 +2851,46 @@ function CheckoutGroup({
               : "Sửa món"}
           </Link>
           {cart.map((x) => (
-            <div key={x.dish.menuId} className="checkout-line">
-              <span>{x.dish.name}</span>
+            <div key={lineKey(x)} className="checkout-line">
+              <span>
+                {x.dish.name}
+                <ToppingDetails
+                  items={quoteFor(x, quote?.items)?.toppings ?? x.toppings}
+                  plain={cart.some(
+                    (p) =>
+                      p.dish.menuId === x.dish.menuId && p.toppings?.length,
+                  )}
+                  prices
+                />
+                {quote &&
+                  (quoteFor(x, quote.items)?.price !== linePrice(x) ||
+                    toppingKey(quoteFor(x, quote.items)?.toppings) !==
+                      toppingKey(x.toppings)) && (
+                    <small className="top-warning">
+                      Đã thay đổi · Trước {money(linePrice(x))}/phần
+                      <ToppingDetails items={x.toppings} prices />
+                    </small>
+                  )}
+                {(x.dish.hasToppings || !!x.toppings?.length) && (
+                  <Link
+                    className="text-button top-action"
+                    href={
+                      "/cart?group=" +
+                      encodeURIComponent(groupId) +
+                      "&edit=" +
+                      encodeURIComponent(lineKey(x))
+                    }
+                  >
+                    Sửa
+                  </Link>
+                )}
+              </span>
               <PortionPicker line={x} disabled={busy} />
               <strong>
                 <AnimatedValue>
                   {money(
                     x.quantity *
-                      (quote?.items.find((i) => i.menuId === x.dish.menuId)
-                        ?.price ?? x.dish.price),
+                      (quoteFor(x, quote?.items)?.price ?? linePrice(x)),
                   )}
                 </AnimatedValue>
               </strong>
@@ -2723,7 +2899,12 @@ function CheckoutGroup({
           {quote && (
             <>
               <div>
-                <span>Tiền món</span>
+                <span>
+                  Tiền món
+                  {cart.some((x) => x.toppings?.length) && (
+                    <small className="top-details">Đã gồm topping</small>
+                  )}
+                </span>
                 <strong>
                   <AnimatedValue>{money(quote.subtotal)}</AnimatedValue>
                 </strong>
@@ -2828,6 +3009,7 @@ function CheckoutGroup({
                 zeroTotal ||
                 quoteResponseKey.current !== quoteInputKey ||
                 quoteBusy ||
+                cartBlocked ||
                 invalidDelivery ||
                 mealOpened
               }

@@ -1,4 +1,6 @@
 "use client";
+import type { Topping } from "@/lib/toppings";
+import { lineKey, roomFor } from "@/lib/cart";
 import { useServiceClock } from "./service-clock";
 import type { DeliverySlot } from "@/lib/preorder-domain";
 import { scheduleMode, deliverySlotAvailable } from "@/lib/preorder-domain";
@@ -46,13 +48,7 @@ export async function request<T = any>(
 }
 export const post = (path: string, body: unknown, method = "POST") =>
   request(path, { method, body: JSON.stringify(body) });
-import {
-  addLine,
-  maxPortions,
-  restoreCart,
-  sameDelivery,
-  type CartLine,
-} from "@/lib/cart";
+import { addLine, restoreCart, sameDelivery, type CartLine } from "@/lib/cart";
 type ToastOptions = {
   key?: string;
   duration?: number;
@@ -86,7 +82,12 @@ type Context = {
   logout: () => Promise<void>;
   deleteAccount: () => Promise<void>;
   setLocation: (value: Location) => void;
-  add: (dish: Dish, quantity?: number) => void;
+  add: (
+    dish: Dish,
+    quantity?: number,
+    toppings?: Topping[],
+    editing?: string,
+  ) => boolean;
   setQuantity: (groupId: string, id: string, n: number) => void;
   setDeliverySlot: (groupId: string, slot: DeliverySlot) => void;
   confirmCartToday: (groupId: string) => void;
@@ -572,13 +573,18 @@ export function Providers({ children }: { children: ReactNode }) {
       active = false;
     };
   }, [ready, authReady, user, setLocation]);
-  const add = (dish: Dish, quantity = 1) => {
+  const add = (
+    dish: Dish,
+    quantity = 1,
+    toppings: Topping[] = [],
+    editing?: string,
+  ) => {
     if (
       dish.mode === "WAITING" ||
       parseUTC(dish.cutoffAt).getTime() <= clock.now()
     ) {
       toast("Món chưa mở bán hoặc đã hết giờ nhận.");
-      return;
+      return false;
     }
     if (dish.mode === "PREORDER") {
       const now = new Date(clock.now());
@@ -594,50 +600,61 @@ export function Providers({ children }: { children: ReactNode }) {
         ) !== "PREORDER"
       ) {
         toast("Lịch đặt trước đã thay đổi. Vui lòng chọn lại món.");
-        return;
+        return false;
       }
       const slot = dish.slots?.find((s) => s.id === dish.deliverySlotId);
       if (!slot || !deliverySlotAvailable(slot, now.getTime())) {
         toast("Chọn khung giờ giao còn nhận trước khi thêm món.");
-        return;
+        return false;
       }
     }
     if (dish.mode !== "PREORDER") {
       const current = regularDish(dish, new Date(clock.now()));
       if (!current) {
         toast("Món chưa mở bán, đã hết suất hoặc hết giờ nhận.");
-        return;
+        return false;
       }
       dish = current;
     }
-    const existing = cart.find(
-      (line) =>
-        sameDelivery(line.dish, dish) && line.dish.menuId === dish.menuId,
-    );
-    if ((existing?.quantity || 0) + quantity > maxPortions(dish.stock)) {
-      toast("Món không còn đủ suất hoặc vượt 30 phần mỗi món.");
-      return;
+    const newId = crypto.randomUUID();
+    const updated = addLine(cart, dish, quantity, newId, toppings, editing);
+    if (updated === cart) {
+      toast("Không thể thêm. Kiểm tra số suất và giới hạn 30 phần mỗi món.");
+      return false;
     }
     trackEvent("cart_add", location, {
       productId: dish.id,
       meal: dish.meal,
       role: user?.role,
     });
-    const newId = crypto.randomUUID();
-    setCart((old) => addLine(old, dish, quantity, newId));
-    toast(
-      cart.length && !cart.some((line) => sameDelivery(line.dish, dish))
-        ? "Đã thêm vào nhóm giao riêng trong giỏ"
-        : "Đã thêm vào giỏ",
+    setCart((old) =>
+      old === cart
+        ? updated
+        : addLine(old, dish, quantity, newId, toppings, editing),
     );
+    toast(
+      editing
+        ? updated.length < cart.length
+          ? "Đã gộp các phần giống nhau"
+          : "Đã cập nhật món"
+        : cart.length && !cart.some((line) => sameDelivery(line.dish, dish))
+          ? "Đã thêm vào nhóm giao riêng trong giỏ"
+          : "Đã thêm vào giỏ",
+    );
+    return true;
   };
   const setQuantity = (groupId: string, id: string, n: number) =>
     setCart((old) =>
       old.flatMap((line) => {
-        if (line.groupId !== groupId || line.dish.menuId !== id) return [line];
+        if (line.groupId !== groupId || lineKey(line) !== id) return [line];
         return n <= 0
           ? []
-          : [{ ...line, quantity: Math.min(n, maxPortions(line.dish.stock)) }];
+          : [
+              {
+                ...line,
+                quantity: Math.min(n, Math.max(1, roomFor(old, line.dish, id))),
+              },
+            ];
       }),
     );
   return (

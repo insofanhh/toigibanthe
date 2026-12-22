@@ -293,6 +293,8 @@ const user = {
           hasMore: false,
           cursor: null,
         };
+      else if (path === "/api/cart/availability")
+        data = { unavailableMenuIds: [], unavailableToppings: [] };
       else if (path === "/api/orders/attempt") data = { id: null };
       else if (path === "/api/orders/quote") {
         quoted = request.postDataJSON();

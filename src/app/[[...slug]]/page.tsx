@@ -1,5 +1,6 @@
 import { App } from "@/components/app";
 import { Suspense } from "react";
+import { BrandLoading } from "@/components/brand-loading";
 export const dynamic = "force-dynamic";
 export default async function Page({
   params,
@@ -8,7 +9,7 @@ export default async function Page({
 }) {
   const { slug } = await params;
   return (
-    <Suspense fallback={<div className="loading">Đang tải…</div>}>
+    <Suspense fallback={<BrandLoading />}>
       <App pathname={slug?.length ? "/" + slug.join("/") : "/"} />
     </Suspense>
   );

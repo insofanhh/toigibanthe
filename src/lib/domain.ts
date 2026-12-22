@@ -119,6 +119,7 @@ export type Actor = {
   avatar_asset_id?: string | null;
 };
 export type Dish = {
+  hasToppings?:boolean;
   id: string;
   menuId: string;
   chefId: string;

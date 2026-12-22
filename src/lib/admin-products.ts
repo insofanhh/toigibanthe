@@ -1,3 +1,4 @@
+import { ensureProductDeletionSchema } from "./product-deletion-schema";
 import { z } from "zod";
 import { rows, exec, transaction, sqlDate } from "./db";
 import { AppError } from "./http";
@@ -98,6 +99,7 @@ function numbers(r: R) {
   return r;
 }
 async function loadFacts(f: ProductFilter, now: Date) {
+  await ensureProductDeletionSchema();
   await Promise.all([ensureAnalyticsSchema(), ensurePaymentRequestSchema()]);
   const [from, to] = bounds(f),
     [prevFrom, prevTo] = bounds(previousFilter(f)),
@@ -116,7 +118,7 @@ async function loadFacts(f: ProductFilter, now: Date) {
     favorites,
     settings,
   ] = await Promise.all([
-    rows<R>(`SELECT p.*,c.name chef_name,c.status chef_status,c.area,c.address,c.radius_km,u.active owner_active,
+    rows<R>(`SELECT p.*,(SELECT deleted_at FROM product_deletions d WHERE d.product_id=p.id) deleted_at,c.name chef_name,c.status chef_status,c.area,c.address,c.radius_km,u.active owner_active,
       c.bank_bin REGEXP '^[0-9]{6}$' AND c.account_no REGEXP '^[0-9]{6,19}$' AND LENGTH(TRIM(c.account_name))>=5 bank_ready,
       CASE WHEN c.lat BETWEEN -90 AND 90 AND c.lng BETWEEN -180 AND 180 AND (c.lat<>0 OR c.lng<>0) THEN CONCAT(ROUND(c.lat*50),':',ROUND(c.lng*50)) ELSE 'unknown' END region,0 missing
       FROM products p JOIN chefs c ON c.id=p.chef_id JOIN users u ON u.id=c.user_id`),
@@ -234,6 +236,7 @@ async function loadFacts(f: ProductFilter, now: Date) {
       const m = numbers({ ...raw });
       m.expired = parseUTC(m.cutoff_at) <= now;
       m.ready =
+        !p.deleted_at &&
         !!p.active &&
         p.chef_status === "approved" &&
         !!p.owner_active &&
@@ -249,6 +252,7 @@ async function loadFacts(f: ProductFilter, now: Date) {
     p.empty_offers = p.offers.filter(
       (m: R) =>
         !p.missing &&
+        !p.deleted_at &&
         p.active &&
         p.chef_status === "approved" &&
         p.owner_active &&
@@ -316,17 +320,21 @@ function filtered(data: ProductRow[], f: ProductFilter) {
         ? !p.missing
         : true) &&
       (f.status === "all" ||
-        (!p.missing && !!p.active === (f.status === "active"))) &&
+        (f.status === "deleted"
+          ? !!p.deleted_at
+          : !p.missing &&
+            !p.deleted_at &&
+            !!p.active === (f.status === "active"))) &&
       (f.group === "all" ||
         (f.group === "ready" && p.ready) ||
-        (f.group === "unready" && !p.ready) ||
+        (f.group === "unready" && !p.deleted_at && !p.ready) ||
         (f.group === "sales" && p.servings > 0) ||
         (f.group === "new" &&
           p.created_at &&
           parseUTC(p.created_at) >= b.start &&
           parseUTC(p.created_at) < b.end) ||
         (f.group === "attention" && p.alerts.length) ||
-        (f.group === "no_menu" && !p.first_menu) ||
+        (f.group === "no_menu" && !p.deleted_at && !p.first_menu) ||
         (f.group === "legacy" && p.missing)),
   );
   const value = (p: ProductRow) =>
@@ -384,7 +392,7 @@ export async function adminProductAnalytics(
       section === "operations" || section === "supply",
     ),
     a = scoped(loaded.data, f),
-    catalog = a.filter((p) => !p.missing),
+    catalog = a.filter((p) => !p.missing && !p.deleted_at),
     b = dateBounds(f.from, f.to);
   if (section === "list") {
     const page = pageOf(filtered(loaded.data, f), f.page);

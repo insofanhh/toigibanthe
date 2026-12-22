@@ -1,0 +1,196 @@
+.top-editor,
+.top-fields,
+.top-meal,
+.top-draft,
+.top-portions {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.top-editor,
+.top-portions {
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--mint);
+}
+.top-editor summary {
+  cursor: pointer;
+  font-weight: 500;
+  padding: 7px 0;
+}
+.top-editor details[open] > summary {
+  margin-bottom: 6px;
+}
+.top-editor small,
+.top-fields small,
+.top-option small,
+.top-details {
+  display: block;
+  color: var(--muted);
+  font-weight: 400;
+  font-size: 12px;
+  line-height: 1.55;
+}
+.top-editor .top-draft {
+  background: white;
+  padding: 12px;
+  border-radius: 10px;
+  margin-top: 10px;
+}
+.top-draft summary {
+  font-size: 12px;
+  color: var(--green);
+}
+.top-draft .top-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(72px, 35%) 44px;
+  align-items: end;
+  gap: 6px;
+}
+.top-pair label {
+  min-width: 0;
+  font-size: 12px;
+  display: grid;
+  gap: 5px;
+}
+.top-pair .icon-button {
+  color: #b13d2b;
+  min-height: 44px;
+}
+.top-pair input {
+  padding-inline: 8px;
+}
+.top-actions {
+  display: flex;
+  gap: 2px 14px;
+  flex-wrap: wrap;
+}
+button.top-action,
+a.top-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 4px;
+  color: var(--green);
+  min-height: 44px;
+  font-size: 13px;
+  white-space: normal;
+  text-align: left;
+}
+.top-fields {
+  gap: 0;
+  scroll-margin: 8px;
+}
+.top-fields > .spread,
+.top-fields > small {
+  margin-bottom: 8px;
+}
+.top-meal {
+  padding: 12px 16px 24px;
+}
+.top-fields .top-option,
+.top-meal .top-option {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  cursor: pointer;
+  border-top: 1px solid var(--line);
+  min-height: 54px;
+  padding-block: 10px;
+  color: var(--text);
+  font-size: 14px;
+}
+.top-option span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.top-option strong {
+  font-weight: 500;
+  color: var(--green);
+  font-size: 13px;
+}
+.top-option input[type="checkbox"] {
+  margin: 0;
+  width: 20px;
+  height: 20px;
+  accent-color: var(--green);
+  flex-shrink: 0;
+}
+.top-option:has(:disabled) {
+  opacity: 0.58;
+  cursor: default;
+}
+.top-option:has(:focus-visible) {
+  outline: 2px solid var(--green);
+  outline-offset: -2px;
+}
+.top-option:has(:checked) {
+  color: var(--green-dark);
+}
+.top-details {
+  margin: 4px 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.top-portions {
+  font-size: 13px;
+  gap: 6px;
+}
+.top-portions .top-details {
+  margin: 0;
+  color: var(--green-dark);
+}
+.top-editor .top-warning,
+.top-warning {
+  display: block;
+  color: #ab3c22;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.user-sheet .user-quantity > span {
+  min-width: 36px;
+  text-align: center;
+}
+.user-sheet .user-quantity button {
+  min-height: 44px;
+  min-width: 44px;
+}
+.user-cart .cart-item > div,
+.chef-detail-items .chef-card-row > strong,
+.user-order-item > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.user-cart .cart-item .top-actions {
+  margin-top: 2px;
+}
+.user-checkout .summary .checkout-line a.top-action {
+  display: flex;
+  width: fit-content;
+}
+.user-checkout .summary .checkout-line > span {
+  overflow-wrap: anywhere;
+}
+.user-cart .cart-item:has(.top-actions) {
+  align-items: start;
+}
+.user-cart .cart-item:has(.top-actions) .portion-picker {
+  align-self: center;
+}
+.top-editor .top-draft .top-pair button {
+  min-width: 44px;
+}
+@media (max-width: 360px) {
+  .user-cart .cart-item:has(.top-actions) {
+    grid-template-columns: 48px minmax(0, 1fr);
+  }
+  .user-cart .cart-item:has(.top-actions) .portion-picker {
+    grid-column: 2;
+    justify-self: start;
+  }
+  .top-pair .icon-button {
+    width: 44px;
+  }
+}

@@ -1,3 +1,4 @@
+import { ensureProductDeletionSchema } from "./product-deletion-schema";
 import { rows } from "./db";
 import { AppError } from "./http";
 import { parseUTC } from "./domain";
@@ -19,8 +20,9 @@ export async function getProductReviews(
   productId: string,
   offset = 0,
 ): Promise<ProductReviews> {
+  await ensureProductDeletionSchema();
   const product = await rows(
-    'SELECT p.id FROM products p JOIN chefs c ON c.id=p.chef_id JOIN users u ON u.id=c.user_id WHERE p.id=? AND p.active=TRUE AND c.status="approved" AND u.active=TRUE',
+    'SELECT p.id FROM products p JOIN chefs c ON c.id=p.chef_id JOIN users u ON u.id=c.user_id WHERE p.id=? AND p.active=TRUE AND NOT EXISTS (SELECT 1 FROM product_deletions pd WHERE pd.product_id=p.id) AND c.status="approved" AND u.active=TRUE',
     [productId],
   );
   if (!product.length) throw new AppError("Món hiện không khả dụng.", 404);

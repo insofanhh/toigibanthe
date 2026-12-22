@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Topping · Tôi gì, bạn đó!</title>
+<style>
+*{box-sizing:border-box}body{--g:#206b50;--ink:#23382f;--line:#e1e8e2;--muted:#60736a;--mint:#eef6f0;margin:0;color:var(--ink);background:#eff3ee;font:15px/1.5 system-ui,sans-serif}
+button,input,select{font:inherit;color:inherit}button{cursor:pointer;background:none;border:0;padding:0;min-height:44px;font-weight:500}button:disabled{cursor:default;opacity:.48}button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #75b49b;outline-offset:2px}
+main{max-width:960px;margin:0 auto;display:grid;grid-template-columns:1fr minmax(340px,420px);align-items:center;gap:9%;min-height:100dvh;padding:36px 24px}
+aside{padding:12px 0}h1,h2,h3,p{margin:0}h1{font-size:36px;line-height:1.2;letter-spacing:-1px;font-weight:600;margin:22px 0}h2{font-size:21px;line-height:1.35;font-weight:600;letter-spacing:-.45px}h3{font-size:16px;font-weight:600}strong{font-weight:600}small,.soft{font-size:13px;color:var(--muted)}p{color:var(--muted)}.green,.action{color:var(--g)}.action{font-size:14px}.identity,.row,.pair,.step,.tabs,.footer,.item,.chip,.top,.logo{display:flex;align-items:center}.row,.top,.item{justify-content:space-between;gap:12px}.pair,.identity{gap:10px}.logo{background:var(--g);border-radius:11px;width:38px;height:38px;justify-content:center;color:white}.logo svg{width:32px}
+.tabs{background:#dde9df;padding:4px;border-radius:13px;margin:27px 0 16px;gap:4px}.tabs button{flex:1;color:var(--muted);font-size:14px;border-radius:10px}.tabs button[aria-pressed=true]{background:white;color:var(--g);box-shadow:0 2px 6px #163d2410}.guide{min-height:90px;padding:12px 0}.reset{color:var(--g);font-size:13px;text-decoration:underline;text-underline-offset:4px}
+.phone{position:relative;display:flex;flex-direction:column;height:clamp(640px,88dvh,830px);overflow:hidden;background:#fff;border-radius:32px;border:5px solid #253d34;box-shadow:0 20px 60px #2246311c}
+.top,.footer{padding:14px 18px;flex-shrink:0}.top{border-bottom:1px solid var(--line)}.top small{font-size:12px}.body{flex:1;overflow:auto;overscroll-behavior:contain;padding:18px;min-height:0}.footer{gap:12px;border-top:1px solid var(--line);padding-bottom:max(14px,env(safe-area-inset-bottom));background:white}
+.primary,.light{border-radius:12px;padding:10px 14px;line-height:1.35;min-height:48px;flex:1;background:var(--g);color:white;font-size:14px}.light{background:var(--mint);color:var(--g)}.block{width:100%;margin-top:14px}
+.hero{display:flex;gap:14px;align-items:center;margin:4px 0 22px}.dish{width:72px;height:72px;flex-shrink:0;border-radius:16px;background:#f6e4d2;display:grid;place-items:center}.dish svg{width:64px;height:64px}.price{font-size:18px;color:var(--g);margin-top:6px;font-weight:600}
+.delivery{display:flex;gap:6px;background:#f2f5f1;border-radius:12px;padding:4px;margin-bottom:20px}.delivery button{font-size:14px;flex:1;border-radius:9px;color:var(--muted)}.delivery [aria-pressed=true]{box-shadow:0 1px 4px #29403215;background:white;color:var(--g)}
+.item{min-height:58px;border-bottom:1px solid var(--line);cursor:pointer;padding:9px 0}.item:last-child{border:0}.item input{width:20px;height:20px;margin:0;accent-color:var(--g);flex-shrink:0}.item .pair{flex:1;min-width:0;overflow-wrap:anywhere}.amount{font-size:14px;font-variant-numeric:tabular-nums;white-space:nowrap}.off{color:#77847e;cursor:default}.step{gap:6px;font-variant-numeric:tabular-nums}.step button{width:44px;background:var(--mint);color:var(--g);border-radius:12px;font-size:21px}.step strong{min-width:20px;text-align:center}
+.card{border:1px solid var(--line);border-radius:15px;padding:15px;margin:12px 0}.card p{font-size:14px;overflow-wrap:anywhere;margin-top:6px}.card .row+ .row{margin-top:8px}.summary{padding:12px 0}.summary .row{padding:5px 0;font-size:14px}.summary .sum{margin-top:8px;padding-top:13px;border-top:1px solid var(--line);font-size:16px}.chip{gap:6px;font-size:13px;padding:10px 12px;background:var(--mint);color:var(--g);border-radius:10px;margin-bottom:16px}.warn{background:#fff4dd;color:#88520d;border-radius:10px;padding:10px 12px;margin-top:12px;font-size:13px}
+.field{display:block;margin:8px 0 16px;color:var(--muted);font-size:13px}.field input,.field select{display:block;font-size:16px;background:white;padding:10px 12px;width:100%;min-height:46px;border:1px solid var(--line);border-radius:10px;color:var(--ink);margin-top:6px}.toggle{appearance:none;width:42px!important;height:25px!important;background:#c9d3cd;border-radius:20px;padding:3px;cursor:pointer}.toggle:before{display:block;content:"";background:white;width:19px;height:19px;border-radius:50%;box-shadow:0 1px 3px #0002}.toggle:checked{background:var(--g)}.toggle:checked:before{transform:translateX(17px)}.remove{color:#ac423b}
+.toast{position:absolute;bottom:92px;left:50%;transform:translateX(-50%);width:max-content;max-width:90%;background:#254334;color:white;border-radius:12px;padding:10px 16px;text-align:center;font-size:13px;pointer-events:none}.toast:empty{display:none}
+@media(max-width:740px){body{background:white}main{display:flex;flex-direction:column;gap:0;height:100dvh;min-height:0;padding:0}aside,.phone{width:100%;max-width:540px}aside{padding:8px 14px 0}aside>:not(.tabs){display:none}.tabs{margin:0 0 6px}.tabs button{min-height:40px}.phone{border:none;border-radius:0;height:auto;flex:1;box-shadow:none;min-height:0}.top,.footer{padding-inline:15px}.body{padding:16px}.top{padding-block:8px}.hero{margin:0 0 16px}.delivery{margin-bottom:14px}}
+@media(max-width:360px){.footer{gap:8px;padding-inline:10px}.primary,.light{padding-inline:8px}.step{gap:3px}.tabs button{font-size:13px}.amount,.item{font-size:13px}.body{padding:12px}.card{padding:12px}}
+</style>
+<main>
+<aside>
+<div class="identity"><span class="logo"><svg viewBox="0 0 128 128" fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round"><path d="M29 72h70c-3 20-14 30-35 30S32 92 29 72ZM22 72h84M44 54c-9-9 9-14 0-23m20 23c-9-9 9-14 0-23m20 23c-9-9 9-14 0-23"/></svg></span><strong>Tôi gì, bạn đó!</strong></div>
+<h1>Mỗi phần một cách gọi</h1>
+<p>Giỏ mẫu đã có một phần lẩu thường. Thử thêm một phần có bò và trứng, sau đó xem cách bếp đọc hai phần trong cùng đơn.</p>
+<div class="tabs" aria-label="Màn hình mô phỏng"><button data-tab="pick">Chọn món</button><button data-tab="cart">Giỏ hàng</button><button data-tab="chef">Bếp</button></div>
+<p class="guide" id="guide"></p>
+<button class="reset" onclick="location.reload()">Đặt lại bản mẫu</button>
+<p class="soft">Chạy ngoại tuyến. Không gửi đơn hay thanh toán thật.</p>
+</aside>
+<section class="phone" aria-label="Bản mô phỏng">
+<header class="top"><strong id="title"></strong><button class="action" id="other"></button></header>
+<div class="body" id="body"></div>
+<footer class="footer" id="foot"></footer>
+<div class="toast" id="toast" role="status"></div>
+</section>
+</main>
+<template id="dish"><div class="hero"><div class="dish"><svg viewBox="0 0 90 90" aria-hidden="true"><path d="M9 47h72L68 76H22Z" fill="#844732"/><ellipse cx="45" cy="44" rx="37" ry="24" fill="#fcfaf2" stroke="#b7653b" stroke-width="3"/><ellipse cx="45" cy="45" rx="32" ry="19" fill="#cc5c2c"/><g fill="#f4b25d"><circle cx="30" cy="43" r="8"/><circle cx="48" cy="54" r="7"/></g><path d="M42 43Q22 22 48 28Q58 32 42 43M50 42Q70 24 71 40Q60 56 50 42" fill="#58935c"/><ellipse cx="59" cy="50" rx="8" ry="6" fill="#fff0d4"/><circle cx="59" cy="50" r="3" fill="#e69330"/><path d="M30 22q-6-6 0-12m14 9q-6-6 0-12m13 13q-6-6 0-12" stroke="#925b3d" opacity=".6" stroke-width="2.5" fill="none" stroke-linecap="round"/></svg></div><div><small>Cơm nhà · Mỹ Đình</small><h2>Lẩu cô đơn</h2><div class="price">69.000đ</div></div></div></template>
+<script>
+const $=id=>document.getElementById(id),money=n=>n.toLocaleString('vi-VN')+'đ';
+const types=[['Bò thêm',15000],['Trứng gà',5000],['Mì thêm',7000],['Rau thơm',0],['Nấm kim châm',10000]];
+const slots=['Giao ngay','Trưa mai · 11:00–12:00','Trưa mai · 12:00–13:00'];
+let cart=[{slot:0,ids:[],qty:1}], draft,edit=-1,tab='pick',scope=0,disabled=[new Set([4]),new Set()],timer;
+const unit=x=>69000+x.ids.reduce((s,i)=>s+types[i][1],0),key=x=>x.slot+'-'+x.ids.join(','),blocked=x=>x.ids.some(i=>disabled[+!!x.slot].has(i));
+function note(t){clearTimeout(timer);$('toast').textContent=t;timer=setTimeout(()=>$('toast').textContent='',2300)}
+function head(t,action,fn){$('title').textContent=t;$('other').textContent=action;$('other').onclick=fn}
+function show(t){tab=t;$('toast').textContent='';$('body').scrollTop=0;document.querySelectorAll('[data-tab]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.tab===tab));if(t==='pick')pick();else if(t==='cart')basket();else chef()}
+function start(i=-1,slot=0){edit=i;draft=i<0?{slot,ids:[],qty:1}:{...cart[i],ids:[...cart[i].ids]};show('pick')}
+function step(q){return '<div class="step"><button aria-label="Giảm số phần" id="minus" '+(q<=1?'disabled':'')+'>−</button><strong>'+q+'</strong><button aria-label="Tăng số phần" id="plus" '+(q>=30?'disabled':'')+'>+</button></div>'}
+function pick(){
+  head(edit<0?'Tùy chọn món':'Sửa phần đã chọn',edit<0?'Giỏ hàng ('+cart.reduce((a,x)=>a+x.qty,0)+')':'Hủy',()=>show('cart'));
+  $('guide').textContent='Topping áp dụng cho từng phần. Thử tăng số phần hoặc đổi qua đặt trước để xem lựa chọn theo bữa.';
+  const pre=!!draft.slot,off=disabled[+pre];
+  $('body').innerHTML=$('dish').innerHTML+(edit<0?'<div class="delivery"><button id="now" aria-pressed="'+!pre+'">Giao ngay</button><button id="later" aria-pressed="'+pre+'">Đặt trước</button></div>':'<div class="chip">'+slots[draft.slot]+'</div>')+
+    (pre&&edit<0?'<label class="field">Khung giao ngày mai<select id="slot">'+slots.slice(1).map((s,i)=>'<option value="'+(i+1)+'" '+(draft.slot===i+1?'selected':'')+'>'+s+'</option>').join('')+'</select></label>':'')+
+    '<div class="row"><h3>Thêm topping</h3><small>Không bắt buộc</small></div>'+
+    types.map((v,i)=>i).sort((a,b)=>Number(off.has(a))-Number(off.has(b))).map(i=>'<label class="item '+(off.has(i)?'off':'')+'"><span class="pair"><input type="checkbox" value="'+i+'" '+(draft.ids.includes(i)?'checked':'')+' '+(off.has(i)&&!draft.ids.includes(i)?'disabled':'')+'>'+types[i][0]+'</span><span class="amount">'+(off.has(i)?'Hết':types[i][1]?'+'+money(types[i][1]):'Miễn phí')+'</span></label>').join('')+
+    '<div id="hint"></div>';
+  if(edit<0){$('now').onclick=()=>{draft.slot=0;pick()};$('later').onclick=()=>{draft.slot=draft.slot||1;pick()};if(pre)$('slot').onchange=e=>{draft.slot=+e.target.value;update()}}
+  $('body').querySelectorAll('input').forEach(b=>b.onchange=()=>{draft.ids=Array.from($('body').querySelectorAll('input:checked'),n=>+n.value).sort((a,b)=>a-b);if(off.has(+b.value))b.disabled=true;update()});
+  update();
+}
+function update(){
+  const invalid=blocked(draft),total=draft.qty*unit(draft);
+  $('hint').innerHTML=invalid?'<div class="warn">Bỏ lựa chọn đã hết để tiếp tục.</div>':draft.qty>1?'<p class="soft" style="margin-top:14px">Áp dụng cho cả '+draft.qty+' phần · '+money(unit(draft))+'/phần</p>':'';
+  $('foot').innerHTML=step(draft.qty)+'<button class="primary" id="save" '+(invalid?'disabled':'')+'>'+(edit<0?'Thêm vào giỏ':'Cập nhật')+' · '+money(total)+'</button>';
+  $('minus').onclick=()=>{draft.qty--;update()};$('plus').onclick=()=>{draft.qty++;update()};
+  $('save').onclick=()=>{
+    if(cart.reduce((q,x,i)=>q+(i!==edit&&!!x.slot===!!draft.slot?x.qty:0),draft.qty)>30)return note('Tối đa 30 phần cho bữa này.');
+    if(edit>=0)cart.splice(edit,1);
+    const old=cart.find(x=>key(x)===key(draft));
+    if(old)old.qty+=draft.qty;else cart.push({...draft,ids:[...draft.ids]});
+    show('cart');note(old?'Đã gộp các phần giống nhau':edit>=0?'Đã cập nhật':'Đã thêm vào giỏ');
+  }
+}
+function basket(){
+  head('Giỏ hàng mẫu','+ Thêm phần',()=>start());
+  $('guide').textContent='Cùng lịch giao sẽ chung một nhóm. Bạn có thể sửa từng dòng. Chọn “Xem phiếu bếp” để kiểm tra hướng dẫn chuẩn bị.';
+  let html='';
+  slots.forEach((s,slot)=>{
+    const lines=cart.filter(x=>x.slot===slot);if(!lines.length)return;
+    const sum=lines.reduce((a,x)=>a+x.qty*unit(x),0),discount=sum>=150000?10000:0;
+    html+='<div class="chip">'+s+'</div>'+lines.map(x=>{
+      const i=cart.indexOf(x);return '<div class="card"><div class="row"><strong>'+x.qty+' × Lẩu cô đơn</strong><strong>'+money(x.qty*unit(x))+'</strong></div><p>'+(x.ids.length?x.ids.map(j=>types[j][0]+' ('+(types[j][1]?'+'+money(types[j][1]):'Miễn phí')+')').join(' · '):'Không topping')+'</p>'+(x.qty>1?'<small>'+money(unit(x))+'/phần</small>':'')+(blocked(x)?'<div class="warn">Topping đã hết. Vui lòng sửa phần này.</div>':'')+'<div class="row"><button class="action" onclick="start('+i+')">Sửa</button><button class="action remove" onclick="cart.splice('+i+',1);basket()">Bỏ phần này</button></div></div>'}).join('')+
+      '<button class="action" onclick="start(-1,'+slot+')">+ Thêm phần khác</button><div class="summary"><div class="row"><span>Tiền món</span><span>'+money(sum)+'</span></div><div class="row"><span>Phí giao mẫu</span><span>12.000đ</span></div>'+(discount?'<div class="row green"><span>Voucher mẫu</span><span>−10.000đ</span></div>':'')+'<div class="row sum"><strong>Tổng nhóm</strong><strong>'+money(sum+12000-discount)+'</strong></div></div>';
+  });
+  $('body').innerHTML=html?html+'<p class="soft">Mỗi lịch giao thanh toán riêng. Voucher minh họa giảm 10.000đ từ 150.000đ tiền món.</p>':'<p>Giỏ hàng trống.</p>';
+  $('foot').innerHTML='<button class="primary" id="ticket" '+(!cart.length?'disabled':'')+'>Xem phiếu bếp mẫu</button>';
+  $('ticket').onclick=()=>show('chef');
+}
+function chef(){
+  head('Bếp · Mô phỏng','Về giỏ',()=>show('cart'));
+  $('guide').textContent='Phiếu mẫu phản ánh giỏ hiện tại. Thử báo hết bò trong bữa hôm nay, rồi quay lại giỏ để xem khách xử lý. Đơn thật đã tạo sẽ giữ nguyên lựa chọn.';
+  $('body').innerHTML='<h3>Phiếu chuẩn bị mẫu</h3><p class="soft">Xem trước theo giỏ hiện tại</p>'+
+    (cart.length?slots.map((s,i)=>{const group=cart.filter(x=>x.slot===i);return group.length?'<div class="card"><small class="green">'+s+'</small>'+group.map(x=>'<div style="margin-top:10px"><strong>'+x.qty+' × Lẩu cô đơn</strong><p>'+(x.ids.length?x.ids.map(j=>'+ '+types[j][0]+' × '+x.qty).join(' · '):'Không topping')+'</p>'+(blocked(x)?'<div class="warn">Chờ khách chọn lại</div>':'')+'</div>').join('')+'</div>':''}).join(''):'<p>Chưa có món.</p>')+
+    '<h3 style="margin:20px 0 12px">Topping đang bán</h3><div class="delivery"><button id="today" aria-pressed="'+!scope+'">Bữa hiện tại</button><button id="tomorrow" aria-pressed="'+!!scope+'">Trưa mai</button></div>'+
+    types.map((a,i)=>'<label class="item"><span>'+a[0]+'<br><small>'+(a[1]?money(a[1]):'Miễn phí')+'</small></span><input aria-label="'+a[0]+'" role="switch" class="toggle" type="checkbox" value="'+i+'" '+(disabled[scope].has(i)?'':'checked')+'></label>').join('');
+  $('today').onclick=()=>{scope=0;chef()};$('tomorrow').onclick=()=>{scope=1;chef()};
+  $('body').querySelectorAll('input').forEach(b=>b.onchange=()=>{const i=+b.value,scroll=$('body').scrollTop;if(b.checked)disabled[scope].delete(i);else disabled[scope].add(i);chef();$('body').scrollTop=scroll;note(types[i][0]+(b.checked?' đã bán lại':' đã báo hết'))});
+  $('foot').innerHTML='<button id="back" class="primary">Xem phía khách</button><button class="light" id="reset">Đặt lại mẫu</button>';
+  $('back').onclick=()=>start(-1,scope);$('reset').onclick=()=>location.reload();
+}
+document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>b.dataset.tab==='pick'?start():show(b.dataset.tab));start();
+</script>
+</html>

@@ -66,6 +66,14 @@ const zero = {
         reducedMotion: "reduce",
         timezoneId: "Asia/Ho_Chi_Minh",
       });
+      const topping = {
+        id: "fc736a5e-8733-4c8d-aa84-6a21361eefba",
+        name: "Trứng",
+        price: 5000,
+        available: true,
+      };
+      const custom = width === 390;
+      const unit = dish.price + (custom ? topping.price : 0);
       const page = await context.newPage();
       page.setDefaultTimeout(12000);
       const errors = [];
@@ -88,6 +96,8 @@ const zero = {
           data = { user: authenticated ? user : null, chef: null };
         else if (path === "/api/clock")
           data = { serverNow: new Date().toISOString() };
+        else if (path === "/api/cart/availability")
+          data = { unavailableMenuIds: [] };
         else if (path === "/api/auth/google/config")
           data = { configured: true };
         else if (path === "/api/auth/login") {
@@ -106,9 +116,11 @@ const zero = {
           };
         else if (path === "/api/auth/password-reset/request")
           data = { ok: true };
+        else if (path === "/api/menus/guest-menu/toppings")
+          data = { stock: 10, toppings: [topping] };
         else if (path === "/api/catalog")
           data = {
-            dishes: [dish],
+            dishes: [{ ...dish, hasToppings: custom }],
             chefs: [],
             meals: [],
             campaign: null,
@@ -147,11 +159,15 @@ const zero = {
             data = {
               items: req
                 .postDataJSON()
-                .items.map((item) => ({ ...item, price: dish.price })),
-              subtotal: dish.price,
+                .items.map((item) => ({
+                  ...item,
+                  toppings: custom ? [topping] : [],
+                  price: unit,
+                })),
+              subtotal: unit,
               discount: 0,
               deliveryFee: 15000,
-              total: dish.price + 15000,
+              total: unit + 15000,
             };
         } else if (path === "/api/orders" && req.method() === "POST") {
           orderCreates++;
@@ -168,11 +184,16 @@ const zero = {
       });
       await page.goto(base + "/");
       await page.locator(".dish-card .add-button").first().click();
+      if (custom) {
+        await page.getByRole("checkbox", { name: /Trứng/ }).check();
+        await page.locator(".menu-choice-submit").click();
+      }
       await page.locator(".cart-dock").waitFor();
       const saved = await page.evaluate(() =>
         JSON.parse(localStorage.getItem("tgbd-cart")),
       );
       assert.equal(saved.length, 1);
+      if (custom) assert.equal(saved[0].toppings[0].id, topping.id);
       assert.equal(saved[0].quantity, 1);
       assert.equal(saved[0].dish.menuId, dish.menuId);
       await page.locator(".cart-dock").click();
@@ -273,7 +294,11 @@ const zero = {
         .getByRole("button", { name: "Đăng nhập", exact: true })
         .click();
       await page.waitForURL(base + checkout);
-      await quoteReady;
+      const quoted = await quoteReady;
+      if (custom)
+        assert.deepEqual(quoted.request().postDataJSON().items[0].toppingIds, [
+          topping.id,
+        ]);
       await page.getByRole("button", { name: /Tạo đơn ·/ }).waitFor();
       assert.equal(await page.locator(".cart-dock").count(), 0);
       assert.ok(quoteRequests > 0);

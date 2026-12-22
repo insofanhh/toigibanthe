@@ -3,6 +3,10 @@ import { useEffect, useState } from "react";
 import { menuOptionMode, catalogLabel } from "@/lib/menu-availability";
 import { CalendarDays, Clock, Minus, Plus } from "lucide-react";
 import { useApp } from "./providers";
+import { AnimatedValue } from "./animated-value";
+import { ToppingFields, useToppingSelection } from "./topping-choice";
+import { type Topping, toppingTotal } from "@/lib/toppings";
+import { roomFor } from "@/lib/cart";
 import { UserSheet } from "./user-sheet";
 import {
   MEAL_NAMES,
@@ -25,22 +29,28 @@ export function dishHref(dish: Dish) {
 export function MenuChoice({
   dish,
   open,
+  initial,
   onClose,
 }: {
   dish: Dish;
   open: boolean;
+  initial?: Topping[];
   onClose: () => void;
 }) {
-  return open ? <DeliveryChoice dish={dish} onClose={onClose} /> : null;
+  return open ? (
+    <DeliveryChoice initial={initial} dish={dish} onClose={onClose} />
+  ) : null;
 }
 function DeliveryChoice({
   dish,
+  initial,
   onClose,
 }: {
   dish: Dish;
+  initial?: Topping[];
   onClose: () => void;
 }) {
-  const { add, serverDate, serverNow } = useApp();
+  const { cart, add, serverDate, serverNow } = useApp();
   const [now, setNow] = useState(serverNow()),
     [selection, setSelection] = useState(""),
     [quantity, setQuantity] = useState(1);
@@ -87,21 +97,41 @@ function DeliveryChoice({
   const activeMeal = groups.some((g) => g.meal === expanded)
     ? expanded
     : groups.find((g) => g.items.some(available))?.meal || groups[0]?.meal;
-  const max = Math.min(30, selected?.option.stock || 30);
-  function choose() {
-    if (!selected || !available(selected) || quantity > max) return;
-    add(
-      {
+  const hasChoices = choices.some((o) => o.hasToppings) || !!initial?.length;
+  const toppings = useToppingSelection(
+    hasChoices ? selected?.option.menuId : undefined,
+    initial,
+  );
+  const max = selected
+    ? roomFor(cart, {
         ...dish,
         ...selected.option,
-        options: undefined,
+        stock: toppings.stock ?? selected.option.stock,
         deliverySlotId: selected.slot?.id,
-        deliveryStartsAt: selected.slot?.startsAt,
-        deliveryEndsAt: selected.slot?.endsAt,
-      },
-      quantity,
-    );
-    onClose();
+      })
+    : 30;
+  const plain =
+    !!toppings.error && !toppings.blocked && !toppings.selected.length;
+  const valid = toppings.valid || plain;
+  function choose() {
+    if (!selected || !available(selected) || quantity > max) return;
+    if (
+      valid &&
+      add(
+        {
+          ...dish,
+          ...selected.option,
+          options: undefined,
+          stock: toppings.stock ?? selected.option.stock,
+          deliverySlotId: selected.slot?.id,
+          deliveryStartsAt: selected.slot?.startsAt,
+          deliveryEndsAt: selected.slot?.endsAt,
+        },
+        quantity,
+        toppings.selected,
+      )
+    )
+      onClose();
   }
   return (
     <UserSheet title="Chọn giờ giao" onClose={onClose}>
@@ -143,7 +173,10 @@ function DeliveryChoice({
               <button
                 className="user-meal-heading"
                 aria-expanded={expanded}
-                onClick={() => setExpanded(group.meal)}
+                onClick={() => {
+                  setExpanded(group.meal);
+                  if (selected?.option.meal !== group.meal) setSelection("");
+                }}
               >
                 <strong>{group.label}</strong>
                 <span>{money(option.price)} / suất</span>
@@ -223,6 +256,7 @@ function DeliveryChoice({
             </section>
           );
         })}
+        <ToppingFields state={toppings} quantity={quantity} scroll />
         {!dates.length && (
           <p role="status">
             Món hoặc khung giao đã ngừng nhận. Hãy chọn món khác.
@@ -291,12 +325,28 @@ function DeliveryChoice({
         )}
         <button
           className="button menu-choice-submit"
-          disabled={!selected || !available(selected) || quantity > max}
+          disabled={
+            !selected || !available(selected) || quantity > max || !valid
+          }
           onClick={choose}
         >
-          {selected
-            ? "Thêm vào giỏ · " + money(selected.option.price * quantity)
-            : "Chọn giờ để thêm món"}
+          {selected ? (
+            quantity > max ? (
+              "Không đủ suất"
+            ) : (
+              <>
+                {plain ? "Tiếp tục không topping · " : "Thêm vào giỏ · "}
+                <AnimatedValue>
+                  {money(
+                    (selected.option.price + toppingTotal(toppings.selected)) *
+                      quantity,
+                  )}
+                </AnimatedValue>
+              </>
+            )
+          ) : (
+            "Chọn giờ để thêm món"
+          )}
         </button>
       </div>
     </UserSheet>

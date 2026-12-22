@@ -1,3 +1,7 @@
+import { lineProblem, menuQuantities, type OrderLineInput } from "./toppings";
+import { menuToppings, priceSelection } from "./topping-store";
+import { ensureProductDeletionSchema } from "./product-deletion-schema";
+import { assertProductNotDeleted } from "./product-deletions";
 import { ensureAutomaticDeliverySlots } from "./automatic-delivery";
 import { ensurePreorderSchema } from "./preorder-schema";
 import { validateOrderMenu } from "./preorders";
@@ -15,12 +19,13 @@ import {
 export async function quoteOrder(
   user: Actor,
   input: DeliverySelection & {
-    items: { menuId: string; quantity: number }[];
+    items: OrderLineInput[];
     lat: number;
     lng: number;
     voucher?: string;
   },
 ) {
+  await ensureProductDeletionSchema();
   await ensurePreorderSchema();
   await ensureDeliveryPricingSchema();
   await ensureAutomaticDeliverySlots();
@@ -29,6 +34,14 @@ export async function quoteOrder(
     mealId = "",
     sessionId = "",
     subtotal = 0;
+  const problem = lineProblem(input.items);
+  if (problem) throw new AppError(problem);
+  const portions = menuQuantities(input.items);
+  const options = await menuToppings([
+    ...new Set(
+      input.items.filter((i) => i.toppingIds?.length).map((i) => i.menuId),
+    ),
+  ]);
   const details = [];
   let chef: {
     lat: number;
@@ -46,6 +59,7 @@ export async function quoteOrder(
         [item.menuId],
       )
     )[0];
+    if (m) await assertProductNotDeleted(String(m.product_id));
     if (
       !m ||
       !m.active ||
@@ -55,7 +69,7 @@ export async function quoteOrder(
       parseUTC(m.cutoff_at).getTime() <= Date.now()
     )
       throw new AppError("Món trong giỏ đã hết suất hoặc ngừng nhận.");
-    if (m.stock < item.quantity)
+    if (m.stock < portions.get(item.menuId)!)
       throw new AppError(
         m.stock
           ? m.name + " chỉ còn " + m.stock + " suất. Hãy giảm số lượng."
@@ -77,12 +91,23 @@ export async function quoteOrder(
       Boolean(m.campaign_active) &&
       parseUTC(String(m.starts_at)).getTime() <= Date.now() &&
       parseUTC(String(m.ends_at)).getTime() > Date.now();
-    const price = effectivePrice(m.price, m.sale_price, active);
-    subtotal += price * item.quantity;
+    const priced = priceSelection(
+      item,
+      effectivePrice(
+        Number(m.price),
+        m.sale_price === null ? null : Number(m.sale_price),
+        active,
+      ),
+      options.get(item.menuId),
+    );
+    subtotal += priced.price * item.quantity;
+    if (subtotal > 2147483647)
+      throw new AppError("Tổng tiền vượt giới hạn. Hãy giảm số phần.");
     details.push({
       menuId: item.menuId,
+      lineId: item.lineId,
       name: m.name,
-      price,
+      ...priced,
       quantity: item.quantity,
     });
   }
@@ -129,6 +154,8 @@ export async function quoteOrder(
     subtotal,
     voucherAmount: discount,
   });
+  if (calculated.total > 2147483647)
+    throw new AppError("Tổng tiền vượt giới hạn. Hãy giảm số phần.");
   return {
     delivery,
     items: details,

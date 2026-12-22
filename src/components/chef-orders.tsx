@@ -1,4 +1,5 @@
 "use client";
+import { ToppingDetails } from "./topping-choice";
 import { useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
@@ -192,14 +193,26 @@ export function ChefOrderCard({
         </div>
         <div className="chef-card-row">
           <strong className="chef-dish-title">
-            {o.dish_count === 1
-              ? o.item_quantity + " × " + (o.dish_names?.[0] || "Món đã đặt")
-              : o.item_quantity + " phần · " + o.dish_count + " món"}
+            {o.portions?.some((p: any) => p.toppings?.length)
+              ? o.item_quantity + " phần"
+              : o.dish_count === 1
+                ? o.item_quantity + " × " + (o.dish_names?.[0] || "Món đã đặt")
+                : o.item_quantity + " phần · " + o.dish_count + " món"}
           </strong>
           <strong className="chef-card-money">
             <AnimatedValue>{money(o.total)}</AnimatedValue>
           </strong>
         </div>
+        {o.portions?.some((p: any) => p.toppings?.length) && (
+          <div className="top-portions">
+            {o.portions.map((p: any, i: number) => (
+              <div key={i}>
+                {p.quantity} × {p.name}
+                <ToppingDetails items={p.toppings} plain />
+              </div>
+            ))}
+          </div>
+        )}
         <div className="chef-card-row chef-secondary">
           <span>
             {o.recipient || "Khách"} ·{" "}

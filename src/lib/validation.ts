@@ -1,3 +1,4 @@
+import { lineProblem, normalizedName } from "./toppings";
 import { z } from "zod";
 import { deliveryBandsSchema } from "./delivery-pricing";
 export const point = z.object({
@@ -34,6 +35,9 @@ export const checkoutSchema = point.extend({
     .array(
       z.object({
         menuId: z.string().min(1).max(36),
+        lineId: z.string().min(1).max(100).optional(),
+        toppingIds: z.array(z.uuid()).max(10).optional(),
+        expectedSelection: z.string().length(64).optional(),
         quantity: z
           .number()
           .int()
@@ -43,10 +47,10 @@ export const checkoutSchema = point.extend({
     )
     .min(1)
     .max(30)
-    .refine(
-      (items) => new Set(items.map((x) => x.menuId)).size === items.length,
-      "Món bị lặp trong giỏ.",
-    ),
+    .superRefine((items, ctx) => {
+      const problem = lineProblem(items);
+      if (problem) ctx.addIssue({ code: "custom", message: problem });
+    }),
   address: z.string().trim().min(10, "Nhập địa chỉ giao đầy đủ.").max(500),
   recipient: z.string().trim().min(2).max(100),
   phone: z
@@ -89,6 +93,29 @@ export const kitchenSettingsSchema = point.extend({
     .optional(),
 });
 export const productSchema = z.object({
+  toppingVersion: z.string().length(64).optional(),
+  toppings: z
+    .array(
+      z.object({
+        id: z.uuid().optional(),
+        name: z
+          .string()
+          .transform(normalizedName)
+          .pipe(z.string().min(1).max(60)),
+        price: z.number().int().min(0).max(500000),
+        ingredients: z.string().trim().max(250).default(""),
+        active: z.boolean().default(true),
+      }),
+    )
+    .max(10)
+    .refine(
+      (list) =>
+        new Set(list.map((t) => t.name.toLowerCase())).size === list.length &&
+        new Set(list.flatMap((t) => (t.id ? [t.id] : []))).size ===
+          list.filter((t) => t.id).length,
+      "Topping bị trùng.",
+    )
+    .optional(),
   name: z.string().trim().min(2).max(150),
   description: z.string().trim().min(5).max(1000),
   ingredients: z.string().max(500).default(""),

@@ -96,6 +96,7 @@ export function ChefPreparationSummary({
   date: string;
   summary: {
     name: string;
+    topping_names?: string;
     meal_id: MealId;
     quantity: number;
     starts_at: string;
@@ -114,6 +115,11 @@ export function ChefPreparationSummary({
           <strong>
             {deliveryTime(r.starts_at)}–{deliveryTime(r.ends_at)} · {r.name}
           </strong>
+          {r.topping_names && (
+            <small className="topping-note">
+              + {r.topping_names} · mỗi phần
+            </small>
+          )}
           <small>
             {MEAL_NAMES[r.meal_id]} · Đã đặt {r.quantity} suất
           </small>

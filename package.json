@@ -15,7 +15,10 @@
     "db:seed:export:admin-chef": "tsx scripts/export-admin-chef-db.ts",
     "db:seed:repair:credentials": "node scripts/repair-demo-credentials.mjs",
     "realtime": "tsx --env-file=.env.local services/realtime/server.ts",
-    "test": "tsx --test tests/domain.test.ts tests/delivery-pricing.test.ts tests/client-load-cache.test.ts tests/analytics-domain.test.ts tests/animated-number.test.ts tests/google-auth.test.ts tests/home-popups.test.ts tests/realtime-config.test.ts tests/api-response.test.ts tests/avatar-upload.test.ts tests/preorder-domain.test.ts tests/date-input.test.ts tests/page-scroll-lock.test.ts tests/refresh-task.test.ts tests/db-read-retry.test.ts",
+    "test": "tsx --test tests/domain.test.ts tests/delivery-pricing.test.ts tests/client-load-cache.test.ts tests/analytics-domain.test.ts tests/animated-number.test.ts tests/google-auth.test.ts tests/home-popups.test.ts tests/realtime-config.test.ts tests/api-response.test.ts tests/avatar-upload.test.ts tests/preorder-domain.test.ts tests/date-input.test.ts tests/page-scroll-lock.test.ts tests/refresh-task.test.ts tests/db-read-retry.test.ts tests/product-deletion.test.ts tests/toppings.test.ts",
+    "test:toppings": "tsx --test tests/toppings.test.ts",
+    "test:toppings:integration": "tsx --env-file=.env.local tests/toppings.integration.ts",
+    "test:toppings:browser": "tsx --env-file=.env.local tests/toppings.browser.ts",
     "test:delivery-pricing": "tsx --test tests/delivery-pricing.test.ts",
     "test:delivery-pricing:integration": "tsx --env-file=.env.local tests/delivery-pricing.integration.ts",
     "test:delivery-pricing:browser": "tsx --env-file=.env.local tests/delivery-pricing.browser.ts",
@@ -54,7 +57,11 @@
     "test:notifications": "tsx --env-file=.env.local tests/notification-scopes.integration.ts",
     "test:notifications:browser": "tsx --env-file=.env.local tests/notification-scopes.browser.ts",
     "test:checkout:guest:browser": "node tests/guest-checkout.browser.cjs",
-    "test:refresh:browser": "node tests/refresh.browser.cjs"
+    "test:refresh:browser": "node tests/refresh.browser.cjs",
+    "test:loading:browser": "node tests/brand-loading.browser.cjs",
+    "test:product-deletion": "tsx --test tests/product-deletion.test.ts",
+    "test:product-deletion:integration": "tsx --env-file=.env.local tests/product-deletion.integration.ts",
+    "test:product-deletion:browser": "tsx --env-file=.env.local tests/product-deletion.browser.ts"
   },
   "dependencies": {
     "@vercel/blob": "^2.8.0",

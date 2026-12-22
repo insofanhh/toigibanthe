@@ -1,3 +1,5 @@
+import { availableToppingMenus } from "./topping-store";
+import { ensureProductDeletionSchema } from "./product-deletion-schema";
 import { ensureAutomaticDeliverySlots } from "./automatic-delivery";
 import {
   AVAILABLE_MENU_SQL,
@@ -24,6 +26,7 @@ import {
 } from "./domain";
 
 export async function nearbyMapChefs(location: Location): Promise<ChefMapFeed> {
+  await ensureProductDeletionSchema();
   await ensurePreorderSchema();
   await ensureAutomaticDeliverySlots();
   const now = new Date();
@@ -88,6 +91,7 @@ export async function feed(
   } = {},
   at = new Date(),
 ): Promise<Feed> {
+  await ensureProductDeletionSchema();
   await ensurePreorderSchema();
   await ensureAutomaticDeliverySlots();
   const now = sqlDate(at),
@@ -182,10 +186,14 @@ export async function feed(
   }
   const hasMore = groups.size > limit;
   const selected = [...groups.values()].slice(0, limit);
+  const toppingMenus = await availableToppingMenus(
+    selected.flatMap((group) => group.map((m) => m.menu_id)),
+  );
   const dishes: Dish[] = selected.map((group) => {
     const r = group[0];
     const choices: MenuOption[] = group.map((m) => ({
       menuId: m.menu_id,
+      hasToppings: toppingMenus.has(m.menu_id),
       meal: m.meal_id,
       stock: Number(m.stock),
       price:
@@ -326,6 +334,7 @@ export async function feed(
 
 /** IDs only. Check every saved product independently of catalog pages. */
 export async function availableFavoriteIds(userId: string, location: Location) {
+  await ensureProductDeletionSchema();
   await ensurePreorderSchema();
   await ensureAutomaticDeliverySlots();
   const now = new Date(),

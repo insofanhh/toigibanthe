@@ -1,3 +1,5 @@
+import { ensureProductDeletionSchema } from "./product-deletion-schema";
+import { assertProductNotDeleted, lockProductChef } from "./product-deletions";
 import { rows, exec, transaction, sqlDate } from "./db";
 import { orderSQL, orderCards, expireOrders, type OrderRecord } from "./orders";
 import { ownedChef } from "./manage";
@@ -145,17 +147,20 @@ const stockInput = z.object({
   stock: z.number().int().min(0).max(1000),
 });
 export async function updateChefStock(user: Actor, input: unknown) {
+  await ensureProductDeletionSchema();
   const b = stockInput.parse(input),
     chef = await ownedChef(user);
   if (chef.status !== "approved")
     throw new AppError("Bếp chưa được phép nhận đơn.", 403);
   return transaction(async (db) => {
+    await lockProductChef(user, db);
     const [m] = await rows<any>(
       "SELECT dm.* FROM daily_menu dm JOIN kitchen_sessions k ON k.id=dm.session_id WHERE dm.id=? AND k.chef_id=? FOR UPDATE",
       [b.id, chef.id],
       db,
     );
     if (!m) throw new AppError("Không tìm thấy món trong thực đơn.", 404);
+    await assertProductNotDeleted(m.product_id, db);
     if (m.cutoff_at <= sqlDate())
       throw new AppError("Bữa đã hết giờ nhận.", 409);
     if (Number(m.stock) !== b.expectedStock)

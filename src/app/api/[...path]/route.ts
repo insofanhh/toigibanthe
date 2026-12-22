@@ -1,3 +1,14 @@
+import {
+  publicToppings,
+  setMenuTopping,
+  withToppings,
+} from "@/lib/topping-store";
+import {
+  deleteChefProduct,
+  assertProductNotDeleted,
+  cartAvailability,
+} from "@/lib/product-deletions";
+import { ensureProductDeletionSchema } from "@/lib/product-deletion-schema";
 import { customerOrders } from "@/lib/customer-orders";
 import { saveMenus } from "@/lib/manage";
 import { menuSaveSchema } from "@/lib/validation";
@@ -209,12 +220,28 @@ async function authThrottle(req: Request, email: string) {
   });
 }
 async function dispatch(req: Request) {
+  const requestPath = new URL(req.url).pathname;
+  if (requestPath === "/api/cart/availability" && req.method === "POST")
+    return cartAvailability(await req.json());
+  if (
+    req.method === "DELETE" &&
+    requestPath.startsWith("/api/chef/products") &&
+    !/^\/api\/chef\/products\/[^/]+$/.test(requestPath)
+  )
+    throw new AppError("Không tìm thấy chức năng.", 404);
   const url = new URL(req.url),
     path = url.pathname.slice(5).split("/"),
     [section, action, id] = path,
     method = req.method;
   if (!["clock", "analytics"].includes(section))
     await ensureNotificationSchema();
+  if (
+    section === "menus" &&
+    method === "GET" &&
+    id === "toppings" &&
+    path.length === 3
+  )
+    return publicToppings(z.string().min(1).max(36).parse(action));
   if (section === "clock" && method === "GET")
     return { serverNow: new Date().toISOString() };
   if (section === "analytics" && action === "events" && method === "POST") {
@@ -462,6 +489,7 @@ async function dispatch(req: Request) {
     return goong("geocode", { latlng: `${lat},${lng}` });
   }
   if (section === "favorites") {
+    await ensureProductDeletionSchema();
     const user = (await actor())!;
     if (method === "GET")
       return {
@@ -476,7 +504,7 @@ async function dispatch(req: Request) {
               })
             : undefined,
         favorites: await rows(
-          "SELECT p.*,c.name chef_name FROM favorites f JOIN products p ON p.id=f.product_id JOIN chefs c ON c.id=p.chef_id WHERE f.user_id=? ORDER BY f.created_at DESC",
+          "SELECT p.*,c.name chef_name FROM favorites f JOIN products p ON p.id=f.product_id JOIN chefs c ON c.id=p.chef_id WHERE f.user_id=? AND NOT EXISTS (SELECT 1 FROM product_deletions pd WHERE pd.product_id=p.id) ORDER BY f.created_at DESC",
           [user.id],
         ),
       };
@@ -489,17 +517,32 @@ async function dispatch(req: Request) {
           .length
       )
         throw new AppError("Món không tồn tại.", 404);
-      if (body.liked)
-        await exec("INSERT IGNORE INTO favorites VALUES (?,?,?)", [
-          user.id,
-          body.productId,
-          sqlDate(),
-        ]);
-      else
-        await exec("DELETE FROM favorites WHERE user_id=? AND product_id=?", [
-          user.id,
-          body.productId,
-        ]);
+      await transaction(async (db) => {
+        if (body.liked) {
+          const [p] = await rows<{ chef_id: string }>(
+            "SELECT chef_id FROM products WHERE id=?",
+            [body.productId],
+            db,
+          );
+          if (!p) throw new AppError("Món không tồn tại.", 404);
+          await rows(
+            "SELECT id FROM chefs WHERE id=? FOR UPDATE",
+            [p.chef_id],
+            db,
+          );
+          await assertProductNotDeleted(body.productId, db);
+          await exec(
+            "INSERT IGNORE INTO favorites VALUES (?,?,?)",
+            [user.id, body.productId, sqlDate()],
+            db,
+          );
+        } else
+          await exec(
+            "DELETE FROM favorites WHERE user_id=? AND product_id=?",
+            [user.id, body.productId],
+            db,
+          );
+      });
       return { ok: true };
     }
   }
@@ -774,9 +817,11 @@ async function dispatch(req: Request) {
         order,
         deliveryPricing: await savedDeliveryPricing(action),
         paymentRequests: await listPaymentRequests(action),
-        items: await rows("SELECT * FROM order_items WHERE order_id=?", [
-          action,
-        ]),
+        items: await withToppings(
+          await rows<any>("SELECT * FROM order_items WHERE order_id=?", [
+            action,
+          ]),
+        ),
         events: await rows(
           "SELECT status,note,created_at FROM order_events WHERE order_id=? ORDER BY created_at, CASE status WHEN 'PLACED' THEN 0 WHEN 'PAID' THEN 1 WHEN 'ACCEPTED' THEN 2 ELSE 3 END",
           [action],
@@ -854,6 +899,14 @@ async function dispatch(req: Request) {
     if (action === "settings" && method === "POST") {
       return saveKitchenSettings(user, await req.json());
     }
+    if (action === "products" && id && method === "DELETE") {
+      if (!z.uuid().safeParse(id).success)
+        throw new AppError("Mã món không hợp lệ.", 400);
+      const result = await deleteChefProduct(user, id);
+      clearProductReports();
+      clearChefReports();
+      return result;
+    }
     if (action === "products" && (method === "POST" || method === "PATCH"))
       return saveProduct(user, await req.json(), id);
     if (action === "kitchen" && method === "POST")
@@ -863,6 +916,14 @@ async function dispatch(req: Request) {
       );
     if (action === "menu-copy" && method === "POST")
       return copyTomorrowMenu(user);
+    if (
+      action === "menu" &&
+      id &&
+      path[3] === "toppings" &&
+      path.length === 4 &&
+      method === "PATCH"
+    )
+      return setMenuTopping(user, id, await req.json());
     if (action === "menu" && method === "POST")
       return saveMenus(user, menuSaveSchema.parse(await req.json()));
   }
@@ -1097,6 +1158,7 @@ async function dispatch(req: Request) {
       return result;
     }
     if (action === "products" && method === "POST") {
+      await ensureProductDeletionSchema();
       const b = z
         .object({
           active: z.boolean(),
@@ -1112,6 +1174,13 @@ async function dispatch(req: Request) {
           )
         )[0];
         if (!p) throw new AppError("Món không tồn tại.", 404);
+        await rows(
+          "SELECT id FROM chefs WHERE user_id=? FOR UPDATE",
+          [p.user_id],
+          db,
+        );
+        await rows("SELECT id FROM products WHERE id=? FOR UPDATE", [id], db);
+        await assertProductNotDeleted(id!, db);
         await exec(
           "UPDATE products SET active=? WHERE id=?",
           [b.active, id],
@@ -1473,6 +1542,7 @@ const handle = api(async (req) => {
   if (
     (["POST", "PATCH", "DELETE"].includes(req.method) &&
       !path.startsWith("/api/analytics/") &&
+      path !== "/api/cart/availability" &&
       path !== "/api/push/status") ||
     (req.method === "GET" && path.startsWith("/api/orders"))
   )

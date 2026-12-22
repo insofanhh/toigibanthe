@@ -1,3 +1,7 @@
+import { chefToppings, saveToppings } from "./topping-store";
+import { ensureToppingSchema } from "./topping-schema";
+import { ensureProductDeletionSchema } from "./product-deletion-schema";
+import { assertProductNotDeleted, lockProductChef } from "./product-deletions";
 import { nextServiceDate } from "./preorder-domain";
 import {
   ensureDeliveryPricingSchema,
@@ -46,6 +50,7 @@ export async function ownedChef(user: Actor, db?: DB) {
   return c;
 }
 export async function adminChefDetail(id: string) {
+  await ensureProductDeletionSchema();
   const chef = (
     await rows<any>(
       "SELECT c.*,u.name owner_name,u.email,u.phone FROM chefs c JOIN users u ON u.id=c.user_id WHERE c.id=?",
@@ -58,9 +63,10 @@ export async function adminChefDetail(id: string) {
       'SELECT id,original_name,content_type,created_at FROM assets WHERE user_id=? AND kind="document" ORDER BY created_at DESC',
       [chef.user_id],
     ),
-    rows("SELECT * FROM products WHERE chef_id=? ORDER BY created_at DESC", [
-      id,
-    ]),
+    rows(
+      "SELECT p.*,(SELECT deleted_at FROM product_deletions d WHERE d.product_id=p.id) deleted_at FROM products p WHERE chef_id=? ORDER BY created_at DESC",
+      [id],
+    ),
     rows<{ id: string } & Record<string, unknown>>(
       "SELECT o.*,c.name chef_name FROM orders o JOIN chefs c ON c.id=o.chef_id WHERE o.chef_id=? ORDER BY o.created_at DESC LIMIT 50",
       [id],
@@ -79,12 +85,13 @@ export async function adminChefDetail(id: string) {
   };
 }
 export async function chefOverview(user: Actor, date = serviceDate()) {
+  await ensureProductDeletionSchema();
   await ensureDeliveryPricingSchema();
   await ensurePreorderSchema();
   validateMenuDate(date);
   const c = await ownedChef(user);
   const products = await rows(
-    "SELECT * FROM products WHERE chef_id=? ORDER BY created_at DESC",
+    "SELECT p.* FROM products p WHERE chef_id=? AND NOT EXISTS (SELECT 1 FROM product_deletions pd WHERE pd.product_id=p.id) ORDER BY created_at DESC",
     [c.id],
   );
   // Use the same clock as catalogScope and validateOrderMenu, including scheduled openings.
@@ -104,9 +111,10 @@ export async function chefOverview(user: Actor, date = serviceDate()) {
   );
   const session = sessions[0];
   const menu = await rows(
-    "SELECT m.*,p.name,p.price FROM daily_menu m JOIN kitchen_sessions k ON k.id=m.session_id JOIN products p ON p.id=m.product_id WHERE k.chef_id=? AND k.service_date=?",
+    "SELECT m.*,p.name,p.price FROM daily_menu m JOIN kitchen_sessions k ON k.id=m.session_id JOIN products p ON p.id=m.product_id WHERE k.chef_id=? AND k.service_date=? AND NOT EXISTS (SELECT 1 FROM product_deletions pd WHERE pd.product_id=p.id)",
     [c.id, date],
   );
+  await chefToppings(String(c.id), products, menu);
   const stats = (
     await rows(
       `SELECT COUNT(*) orders_count,COALESCE(SUM(CASE WHEN status="COMPLETED" THEN total ELSE 0 END),0) revenue,SUM(CASE WHEN status IN (${CHEF_PROCESSING_ORDER_STATUSES.map(() => "?").join(",")}) AND NOT EXISTS (SELECT 1 FROM order_delivery d WHERE d.order_id=orders.id AND d.service_date>?) THEN 1 ELSE 0 END) active_orders FROM orders WHERE chef_id=?`,
@@ -215,6 +223,8 @@ export async function applyChef(user: Actor, input: unknown) {
   });
 }
 export async function saveProduct(user: Actor, input: unknown, id?: string) {
+  await ensureProductDeletionSchema();
+  await ensureToppingSchema();
   const data = productSchema.parse(input),
     c = await ownedChef(user);
   if (c.status !== "approved") throw new AppError("Bếp chưa được duyệt.", 403);
@@ -227,7 +237,15 @@ export async function saveProduct(user: Actor, input: unknown, id?: string) {
   const updating = !!id,
     productId = id || randomUUID();
   return transaction(async (db) => {
+    await lockProductChef(user, db);
     if (updating) {
+      const [owned] = await rows(
+        "SELECT id FROM products WHERE id=? AND chef_id=? FOR UPDATE",
+        [productId, c.id],
+        db,
+      );
+      if (!owned) throw new AppError("Không tìm thấy món.", 404);
+      await assertProductNotDeleted(productId, db);
       const result = await exec(
         "UPDATE products SET name=?,description=?,ingredients=?,price=?,image_url=?,prep_minutes=?,active=? WHERE id=? AND chef_id=?",
         [
@@ -262,6 +280,8 @@ export async function saveProduct(user: Actor, input: unknown, id?: string) {
         db,
       );
     }
+    if (data.toppings)
+      await saveToppings(db, productId, data.toppings, data.toppingVersion);
     await audit(
       db,
       user,
@@ -270,6 +290,7 @@ export async function saveProduct(user: Actor, input: unknown, id?: string) {
       { name: data.name, price: data.price, active: data.active },
     );
     await analyticsLive(db, productId);
+    await catalogChanged(db);
     return { id: productId };
   });
 }
@@ -354,6 +375,7 @@ export async function saveMenu(
   return saveMenus(user, { date, productId, meals: [meal] });
 }
 export async function saveMenus(user: Actor, input: unknown) {
+  await ensureProductDeletionSchema();
   const data = menuBatchSchema.parse(input);
   await ensurePreorderSchema();
   const date = data.date || serviceDate();
@@ -363,15 +385,17 @@ export async function saveMenus(user: Actor, input: unknown) {
   const c = await ownedChef(user);
   if (c.status !== "approved") throw new AppError("Bếp chưa được duyệt.", 403);
   return transaction(async (db) => {
-    await rows("SELECT id FROM chefs WHERE id=? FOR UPDATE", [c.id], db);
+    await lockProductChef(user, db);
     const p = (
-      await rows<{ price: number }>(
-        "SELECT price FROM products WHERE id=? AND chef_id=? AND active=TRUE",
+      await rows<{ price: number; active: number }>(
+        "SELECT price,active FROM products WHERE id=? AND chef_id=? FOR UPDATE",
         [data.productId, c.id],
         db,
       )
     )[0];
     if (!p) throw new AppError("Món không hợp lệ.");
+    await assertProductNotDeleted(data.productId, db);
+    if (!p.active) throw new AppError("Món không hợp lệ.");
     const settings = await preorderSettings(db);
     for (const item of [...data.meals].sort((a, b) =>
       a.mealId.localeCompare(b.mealId),
@@ -608,13 +632,14 @@ export async function adminOverview() {
 }
 
 export async function copyTomorrowMenu(user: Actor) {
+  await ensureProductDeletionSchema();
   await ensurePreorderSchema();
   const c = await ownedChef(user);
   if (c.status !== "approved") throw new AppError("Bếp chưa được duyệt.", 403);
   return transaction(async (db) => {
-    await rows("SELECT id FROM chefs WHERE id=? FOR UPDATE", [c.id], db);
+    await lockProductChef(user, db);
     const source = await rows<any>(
-      "SELECT m.* FROM daily_menu m JOIN kitchen_sessions k ON k.id=m.session_id JOIN products p ON p.id=m.product_id WHERE k.chef_id=? AND k.service_date=? AND p.active=TRUE",
+      "SELECT m.* FROM daily_menu m JOIN kitchen_sessions k ON k.id=m.session_id JOIN products p ON p.id=m.product_id WHERE k.chef_id=? AND k.service_date=? AND p.active=TRUE AND NOT EXISTS (SELECT 1 FROM product_deletions pd WHERE pd.product_id=p.id) ORDER BY m.id FOR UPDATE",
       [c.id, serviceDate()],
       db,
     );

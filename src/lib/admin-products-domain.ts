@@ -14,6 +14,7 @@ export const PRODUCT_STATUSES = {
   all: "Tất cả trạng thái",
   active: "Đang bật",
   hidden: "Đã ẩn",
+  deleted: "Đã xóa",
 } as const;
 export const PRODUCT_SORTS = {
   newest: "Mới nhất",
@@ -105,6 +106,7 @@ export type ProductRow = Record<string, any> & {
   alerts: ProductAlert[];
 };
 export function productOperation(p: ProductRow, menus: Record<string, any>[]) {
+  if (p.deleted_at) return "Món đã xóa";
   if (p.missing) return "Thiếu liên kết sản phẩm";
   if (!p.active) return "Món đã ẩn";
   if (p.chef_status !== "approved") return "Bếp chưa hoạt động";
@@ -145,7 +147,7 @@ export function productAlerts(
     !p.description?.trim() ? "mô tả" : null,
     !p.ingredients?.trim() ? "thành phần" : null,
   ].filter(Boolean);
-  if (missing.length)
+  if (!p.deleted_at && missing.length)
     alerts.push({
       key: "content",
       label: "Thiếu " + missing.join(", "),
@@ -164,6 +166,7 @@ export function productAlerts(
       category: "performance",
     });
   if (
+    !p.deleted_at &&
     p.active &&
     p.chef_status === "approved" &&
     p.owner_active &&

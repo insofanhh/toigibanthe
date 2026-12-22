@@ -53,9 +53,23 @@ function State({ p }: { p: ProductRow }) {
     <>
       <span
         className="product-status"
-        data-state={p.missing ? "missing" : p.active ? "active" : "hidden"}
+        data-state={
+          p.deleted_at
+            ? "deleted"
+            : p.missing
+              ? "missing"
+              : p.active
+                ? "active"
+                : "hidden"
+        }
       >
-        {p.missing ? "Thiếu liên kết" : p.active ? "Đang bật" : "Đã ẩn"}
+        {p.deleted_at
+          ? "Đã xóa"
+          : p.missing
+            ? "Thiếu liên kết"
+            : p.active
+              ? "Đang bật"
+              : "Đã ẩn"}
       </span>
       <span
         className="product-operation"
@@ -182,7 +196,7 @@ function ProductDetail({
                 >
                   Hồ sơ chef
                 </Button>
-                {!p.missing && (
+                {!p.missing && !p.deleted_at && (
                   <Button secondary onClick={() => onAction(p)}>
                     {p.active ? "Ẩn món" : "Cho hiển thị"}
                   </Button>
@@ -1753,7 +1767,7 @@ export function AdminProducts({
                                   >
                                     Chef
                                   </Button>
-                                  {!p.missing && (
+                                  {!p.missing && !p.deleted_at && (
                                     <Button
                                       secondary
                                       onClick={() => {

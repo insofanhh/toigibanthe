@@ -1,3 +1,13 @@
+import { lineProblem, menuQuantities, type OrderLineInput } from "./toppings";
+import {
+  menuToppings,
+  priceSelection,
+  snapshotToppings,
+  withToppings,
+} from "./topping-store";
+import { ensureToppingSchema } from "./topping-schema";
+import { ensureProductDeletionSchema } from "./product-deletion-schema";
+import { assertProductNotDeleted } from "./product-deletions";
 import { earliestAction, kitchenResponse, orderTiming } from "./order-timing";
 import { priceDelivery, assertDeliveryQuote } from "./delivery-pricing";
 import {
@@ -42,7 +52,7 @@ import {
   attachPaymentRequestSummaries,
 } from "./payment-request-store";
 export type Checkout = DeliverySelection & {
-  items: { menuId: string; quantity: number }[];
+  items: OrderLineInput[];
   address: string;
   lat: number;
   lng: number;
@@ -254,6 +264,7 @@ export async function createOrder(user: Actor, input: Checkout) {
     console.error("Analytics schema unavailable; checkout continues.");
   });
   await ensurePreorderSchema();
+  await ensureProductDeletionSchema();
   await ensureAutomaticDeliverySlots();
   await expireOrders();
   const existing = (
@@ -263,14 +274,19 @@ export async function createOrder(user: Actor, input: Checkout) {
     )
   )[0];
   if (existing) return { id: existing.id };
+  const problem = lineProblem(input.items);
+  if (problem) throw new AppError(problem);
+  const portions = menuQuantities(input.items);
+  await ensureToppingSchema();
   // External route calls happen before the transaction so row locks stay short.
   const chef = (
-    await rows<{ id: string; lat: number; lng: number }>(
-      "SELECT c.id,c.lat,c.lng FROM daily_menu m JOIN products p ON p.id=m.product_id JOIN chefs c ON c.id=p.chef_id WHERE m.id=?",
+    await rows<{ id: string; lat: number; lng: number; product_id: string }>(
+      "SELECT c.id,c.lat,c.lng,p.id product_id FROM daily_menu m JOIN products p ON p.id=m.product_id JOIN chefs c ON c.id=p.chef_id WHERE m.id=?",
       [input.items[0].menuId],
     )
   )[0];
   if (!chef) throw new AppError("Món không còn trong thực đơn.");
+  await assertProductNotDeleted(chef.product_id);
   const [initialPricing, initialPlatform] = await Promise.all([
     chefDeliveryPricing(chef.id),
     platformDeliveryPricing(),
@@ -343,6 +359,7 @@ export async function createOrder(user: Actor, input: Checkout) {
             db,
           )
         )[0];
+        if (m) await assertProductNotDeleted(String(m.product_id), db);
         if (
           !m ||
           m.chef_id !== chef.id ||
@@ -363,7 +380,7 @@ export async function createOrder(user: Actor, input: Checkout) {
           );
         meal = String(m.meal_id);
         session = String(m.session_id);
-        if (Number(m.stock) < item.quantity)
+        if (Number(m.stock) < portions.get(item.menuId)!)
           throw new AppError(`${m.name} không còn đủ suất.`);
         const campaign =
           Boolean(m.campaign_active) &&
@@ -374,10 +391,27 @@ export async function createOrder(user: Actor, input: Checkout) {
           m.sale_price === null ? null : Number(m.sale_price),
           campaign,
         );
-        subtotal += price * item.quantity;
+
         deadline = Math.min(deadline, parseUTC(String(m.cutoff_at)).getTime());
         selected.push({ ...item, m, price });
       }
+      const choices = await menuToppings(
+        [
+          ...new Set(
+            input.items
+              .filter((i) => i.toppingIds?.length)
+              .map((i) => i.menuId),
+          ),
+        ].sort(),
+        db,
+      );
+      const pricedLines = selected.map((item) => ({
+        ...item,
+        ...priceSelection(item, item.price, choices.get(item.menuId), true),
+      }));
+      subtotal = pricedLines.reduce((s, i) => s + i.price * i.quantity, 0);
+      if (subtotal > 2147483647)
+        throw new AppError("Tổng tiền vượt giới hạn. Hãy giảm số phần.");
       let voucherId: string | null = null,
         discount = 0;
       if (input.voucher) {
@@ -453,6 +487,8 @@ export async function createOrder(user: Actor, input: Checkout) {
         throw new AppError(
           "Giá hoặc phí giao đã thay đổi. Hãy xem lại tổng tiền trước khi đặt.",
         );
+      if (total > 2147483647)
+        throw new AppError("Tổng tiền vượt giới hạn. Hãy giảm số phần.");
       if (total === 0)
         throw new AppError(
           "Đơn chưa có số tiền cần thanh toán. Vui lòng bỏ voucher và thử lại.",
@@ -534,7 +570,8 @@ export async function createOrder(user: Actor, input: Checkout) {
         [id, automatic],
         db,
       );
-      for (const { menuId, quantity, m, price } of selected) {
+      for (const { menuId, quantity, m, price, toppings } of pricedLines) {
+        const itemId = randomUUID();
         await exec(
           "UPDATE daily_menu SET stock=stock-? WHERE id=?",
           [quantity, menuId],
@@ -543,7 +580,7 @@ export async function createOrder(user: Actor, input: Checkout) {
         await exec(
           "INSERT INTO order_items VALUES (?,?,?,?,?,?,?,?)",
           [
-            randomUUID(),
+            itemId,
             id,
             menuId,
             m.product_id,
@@ -554,6 +591,7 @@ export async function createOrder(user: Actor, input: Checkout) {
           ],
           db,
         );
+        await snapshotToppings(db, itemId, toppings);
       }
       if (voucherId) {
         await exec(
@@ -691,18 +729,21 @@ export async function listOrders(
   return orderCards(orders);
 }
 export async function orderCards<T extends OrderRecord>(orders: T[]) {
-  const items = orders.length
-    ? await rows<{
-        order_id: string;
-        product_id: string;
-        name: string;
-        image_url: string;
-        quantity: number;
-      }>(
-        `SELECT order_id,product_id,name,image_url,quantity FROM order_items WHERE order_id IN (${orders.map(() => "?").join(",")}) ORDER BY id`,
-        orders.map((o) => o.id),
-      )
-    : [];
+  const items = await withToppings(
+    orders.length
+      ? await rows<{
+          id: string;
+          order_id: string;
+          product_id: string;
+          name: string;
+          image_url: string;
+          quantity: number;
+        }>(
+          `SELECT id,order_id,product_id,name,image_url,quantity FROM order_items WHERE order_id IN (${orders.map(() => "?").join(",")}) ORDER BY id`,
+          orders.map((o) => o.id),
+        )
+      : [],
+  );
   return attachPaymentRequestSummaries(
     orders.map((o) => {
       const dishes = items.filter((i) => i.order_id === o.id);
@@ -713,6 +754,7 @@ export async function orderCards<T extends OrderRecord>(orders: T[]) {
         dish_count: new Set(dishes.map((i) => i.product_id)).size,
         item_quantity: dishes.reduce((sum, i) => sum + Number(i.quantity), 0),
         portions: dishes.map((i) => ({
+          toppings: i.toppings,
           name: i.name,
           quantity: Number(i.quantity),
         })),

@@ -1,3 +1,4 @@
+import { ensureProductDeletionSchema } from "./product-deletion-schema";
 import { ensureAutomaticDeliverySlots } from "./automatic-delivery";
 import { deliverySlotAvailable } from "./preorder-domain";
 import { ensurePreorderSchema } from "./preorder-schema";
@@ -16,7 +17,11 @@ import {
   type MealId,
 } from "./domain";
 
+import { withToppings } from "./topping-store";
+import type { Topping } from "./toppings";
 export type ReorderOption = {
+  itemId?: string;
+  toppings?: Topping[];
   productId: string;
   name: string;
   eligible: boolean;
@@ -68,6 +73,7 @@ export async function getReorderOptions(
   orderId: string,
   location: { lat: number; lng: number },
 ): Promise<ReorderResult> {
+  await ensureProductDeletionSchema();
   await ensurePreorderSchema();
   await ensureAutomaticDeliverySlots();
   const settings = await preorderSettings();
@@ -76,13 +82,15 @@ export async function getReorderOptions(
     throw new AppError("Chỉ khách đặt đơn được đặt lại món.", 403);
   if (order.status !== "COMPLETED")
     throw new AppError("Chỉ đặt lại món từ đơn đã hoàn thành.", 409);
-  const products = await rows<Product>(
-    `SELECT oi.product_id,oi.name,om.meal_id original_meal,p.id current_product_id,p.active product_active,p.price,
+  const products = await withToppings(
+    await rows<Product & { id: string }>(
+      `SELECT oi.id,oi.product_id,oi.name,om.meal_id original_meal,p.id current_product_id,(p.active AND NOT EXISTS (SELECT 1 FROM product_deletions pd WHERE pd.product_id=p.id)) product_active,p.price,
      c.status chef_status,u.active owner_active,c.lat,c.lng,c.radius_km,c.account_no,c.bank_bin,c.account_name
      FROM order_items oi LEFT JOIN daily_menu om ON om.id=oi.menu_id
      LEFT JOIN products p ON p.id=oi.product_id LEFT JOIN chefs c ON c.id=p.chef_id
      LEFT JOIN users u ON u.id=c.user_id WHERE oi.order_id=? ORDER BY oi.id`,
-    [orderId],
+      [orderId],
+    ),
   );
   const now = new Date(),
     date = serviceDate(now);
@@ -174,6 +182,8 @@ export async function getReorderOptions(
         parseUTC(selected.ends_at).getTime() > time;
       return {
         productId: p.product_id,
+        itemId: p.id,
+        toppings: p.toppings,
         name: p.name,
         eligible: Boolean(selected),
         reason,
@@ -183,7 +193,10 @@ export async function getReorderOptions(
           ? effectivePrice(p.price, selected.sale_price, Boolean(campaign))
           : null,
         href: selected
-          ? `/dishes/${encodeURIComponent(p.product_id)}?menu=${encodeURIComponent(selected.id)}&day=${selected.service_date === nextServiceDate(now) ? "tomorrow" : "today"}`
+          ? `/dishes/${encodeURIComponent(p.product_id)}?menu=${encodeURIComponent(selected.id)}&day=${selected.service_date === nextServiceDate(now) ? "tomorrow" : "today"}` +
+            (p.toppings.length
+              ? "&reorder=" + orderId + "&portion=" + p.id
+              : "")
           : null,
       };
     }),

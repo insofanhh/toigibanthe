@@ -1,4 +1,5 @@
 "use client";
+import { MealToppings } from "./chef-toppings";
 import { useEffect, useRef, useState } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import {
@@ -23,6 +24,7 @@ import {
 import { Link } from "./page-motion";
 import { post, useApp } from "./providers";
 import { useLoad, Button, Empty, Notice, NeedLogin, PageLoading } from "./app";
+import { BrandLoading } from "./brand-loading";
 import {
   BankSettings,
   FileUpload,
@@ -151,6 +153,12 @@ function Meal({
                   )}
                   {!item.enabled ? " · Đang ẩn" : ""}
                 </small>
+                <MealToppings
+                  item={item}
+                  date={date}
+                  meal={m}
+                  reload={reload}
+                />
               </div>
               <div className="chef-menu-controls">
                 <button
@@ -386,7 +394,7 @@ export function ChefWorkspace() {
     return main.error ? (
       <Notice error>{main.error}</Notice>
     ) : (
-      <PageLoading label="Đang tải bếp…" />
+      <BrandLoading label="Đang tải bếp…" />
     );
   const c = data.chef,
     session = data.session;

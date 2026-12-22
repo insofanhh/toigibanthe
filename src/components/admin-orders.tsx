@@ -1,4 +1,5 @@
 "use client";
+import { ToppingDetails } from "./topping-choice";
 import { AppDateInput } from "./app-date-input";
 import { DeliveryFeeBreakdown } from "./delivery-fee-breakdown";
 import { AppSelect } from "./app-select";
@@ -468,7 +469,10 @@ function OrderDetail({
                       <td>
                         <div className="products-identity">
                           <img src={i.image_url || "/icon.svg"} alt="" />
-                          <span>{i.name}</span>
+                          <span>
+                            {i.name}
+                            <ToppingDetails items={i.toppings} prices />
+                          </span>
                         </div>
                       </td>
                       <td>

@@ -616,7 +616,13 @@ function Detail({
                               {money(Number(m.price))}
                             </AnimatedValue>
                           </td>
-                          <td>{m.active ? "Đang dùng" : "Đã ẩn"}</td>
+                          <td>
+                            {m.deleted_at
+                              ? "Đã xóa"
+                              : m.active
+                                ? "Đang dùng"
+                                : "Đã ẩn"}
+                          </td>
                           <td>
                             <AnimatedValue>
                               {Number(m.rating).toFixed(1)}

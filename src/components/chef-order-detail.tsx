@@ -1,4 +1,5 @@
 "use client";
+import { ToppingDetails } from "./topping-choice";
 import { useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import {
@@ -180,6 +181,11 @@ export function ChefOrderDetail({
           <div className="chef-card-row" key={i.id}>
             <strong>
               {i.quantity} × {i.name}
+              <ToppingDetails
+                items={i.toppings}
+                prices
+                plain={data.items.some((p: any) => p.toppings?.length)}
+              />
             </strong>
             <span>{money(i.quantity * i.unit_price)}</span>
           </div>

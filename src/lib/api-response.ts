@@ -3,6 +3,7 @@ export class ApiResponseError extends Error {
     message: string,
     public status: number,
     public code?: string,
+    public lineId?: string,
   ) {
     super(message);
   }
@@ -30,6 +31,7 @@ export async function readApiResponse<T = any>(response: Response): Promise<T> {
         : `Không thể xử lý yêu cầu (HTTP ${response.status}). Vui lòng thử lại.`,
       response.status,
       typeof data?.code === "string" ? data.code : undefined,
+      typeof data?.lineId === "string" ? data.lineId : undefined,
     );
   return data as T;
 }

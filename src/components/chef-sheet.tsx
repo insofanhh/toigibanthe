@@ -18,8 +18,7 @@ export function ChefSheet({
     close = useRef(onClose);
   close.current = onClose;
   const dismiss = () => {
-    if (!dialog.current?.querySelector('form[aria-busy="true"]'))
-      close.current();
+    if (!dialog.current?.querySelector('[aria-busy="true"]')) close.current();
   };
   useEffect(() => {
     const el = dialog.current,
@@ -41,6 +40,7 @@ export function ChefSheet({
       aria-labelledby={titleId}
       onCancel={(e) => {
         e.preventDefault();
+        e.stopPropagation();
         dismiss();
       }}
       onClick={(e) => {

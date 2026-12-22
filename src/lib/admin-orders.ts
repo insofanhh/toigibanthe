@@ -1,3 +1,4 @@
+import {withToppings} from "./topping-store";
 import { z } from "zod";
 import { rows, exec, transaction, sqlDate } from "./db";
 import { AppError } from "./http";
@@ -633,7 +634,7 @@ export async function adminOrderDetail(
     ]);
     return {
       order,
-      items: items.map(numbers),
+      items: await withToppings(items.map(numbers)),
       contacts: contacts[0] || {},
       deliveryPricing: await savedDeliveryPricing(id),
       actions,

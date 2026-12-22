@@ -8,6 +8,8 @@ import {
   type ReactNode,
 } from "react";
 import { ChefHat } from "lucide-react";
+import { AppIcon } from "./app-icon";
+export { AppIcon } from "./app-icon";
 
 const sessionKey = "tgbd-brand-icon";
 const delay = 4000;
@@ -55,26 +57,6 @@ export function BrandSessionProvider({ children }: { children: ReactNode }) {
   }, []);
   return (
     <BrandContext.Provider value={state}>{children}</BrandContext.Provider>
-  );
-}
-
-/** Same bowl and steam paths as public/icon.svg; inherits the surrounding color. */
-export function AppIcon({ size = 48 }: { size?: number }) {
-  return (
-    <svg
-      className="app-icon"
-      width={size}
-      height={size}
-      viewBox="0 0 128 128"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="6"
-      strokeLinecap="round"
-      aria-hidden="true"
-    >
-      <path d="M29 72h70c-3 20-14 30-35 30S32 92 29 72Z" />
-      <path d="M22 72h84M44 54c-9-9 9-14 0-23m20 23c-9-9 9-14 0-23m20 23c-9-9 9-14 0-23" />
-    </svg>
   );
 }
 

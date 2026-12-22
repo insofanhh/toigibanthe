@@ -1,3 +1,4 @@
+import { ensureProductDeletionSchema } from "./product-deletion-schema";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { rows, exec, sqlDate, type DB } from "./db";
@@ -177,12 +178,13 @@ async function metrics(f: AnalyticsFilter) {
   };
 }
 async function summary(f: AnalyticsFilter) {
+  await ensureProductDeletionSchema();
   await ensureSePaySchema();
   const [current, previous, totals, regions, legacy] = await Promise.all([
     metrics(f),
     metrics(previousFilter(f)),
     rows(
-      `SELECT (SELECT COUNT(*) FROM users) users,(SELECT COUNT(*) FROM chefs) chefs,(SELECT COUNT(*) FROM products) products`,
+      `SELECT (SELECT COUNT(*) FROM users) users,(SELECT COUNT(*) FROM chefs) chefs,(SELECT COUNT(*) FROM products p WHERE NOT EXISTS (SELECT 1 FROM product_deletions d WHERE d.product_id=p.id)) products`,
     ),
     rows<{ region: string; area: string }>(`SELECT region,MAX(area) area FROM (
       SELECT CONCAT(ROUND(lat*50),':',ROUND(lng*50)) region,'' area FROM orders
@@ -257,6 +259,7 @@ function availableMenus(f: AnalyticsFilter) {
       "c.status='approved'",
       "u.active=TRUE",
       "p.active=TRUE",
+      "NOT EXISTS (SELECT 1 FROM product_deletions d WHERE d.product_id=p.id)",
       "k.is_open=TRUE",
       "m.enabled=TRUE",
       "m.stock>0",
@@ -679,6 +682,7 @@ const cache = new Map<
 >();
 const inflight = new Map<string, Promise<unknown>>();
 export async function adminAnalytics(section: string, params: URLSearchParams) {
+  await ensureProductDeletionSchema();
   let f: AnalyticsFilter;
   try {
     f = analyticsFilter(params);

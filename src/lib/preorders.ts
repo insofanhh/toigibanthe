@@ -1,3 +1,5 @@
+import { ensureToppingSchema } from "./topping-schema";
+import { ensureProductDeletionSchema } from "./product-deletion-schema";
 import {
   synchronizeAutomaticSlots,
   ensureAutomaticDeliverySlots,
@@ -176,21 +178,23 @@ export async function chefSchedules(user: Actor, date: string) {
     "SELECT s.* FROM preorder_meals s JOIN kitchen_sessions k ON k.id=s.session_id WHERE k.chef_id=? AND k.service_date=?",
     [chef.id, date],
   );
+  await ensureToppingSchema();
   const slots = await deliverySlots(schedules.map((s) => s.id));
   return {
     date,
     settings: await preorderSettings(),
     schedules: schedules.map((s) => ({ ...s, slots: slots[s.id] || [] })),
     summary: await rows<any>(
-      `SELECT o.meal_id,i.name,d.starts_at,d.ends_at,SUM(i.quantity) quantity,
+      `SELECT o.meal_id,i.name,t.names topping_names,d.starts_at,d.ends_at,SUM(i.quantity) quantity,
         SUM(CASE WHEN o.status='PAID' THEN i.quantity ELSE 0 END) waiting,
         SUM(CASE WHEN o.status='ACCEPTED' THEN i.quantity ELSE 0 END) ready,
         SUM(CASE WHEN o.status='PREPARING' THEN i.quantity ELSE 0 END) cooking
        FROM order_delivery d JOIN orders o ON o.id=d.order_id JOIN order_items i ON i.order_id=o.id
+       LEFT JOIN (SELECT ot.order_item_id,GROUP_CONCAT(ot.name ORDER BY ot.topping_id SEPARATOR ', ') names,GROUP_CONCAT(ot.topping_id ORDER BY ot.topping_id) ids FROM order_item_toppings ot JOIN order_items oi ON oi.id=ot.order_item_id JOIN order_delivery od ON od.order_id=oi.order_id JOIN orders oo ON oo.id=oi.order_id WHERE oo.chef_id=? AND od.service_date=? GROUP BY ot.order_item_id) t ON t.order_item_id=i.id
        WHERE o.chef_id=? AND d.service_date=? AND o.status NOT IN ('CANCELLED','REJECTED','EXPIRED')
        AND o.payment_status IN ('PAID_AUTO','PAID_MANUAL')
-       GROUP BY d.starts_at,d.ends_at,o.meal_id,i.product_id,i.name ORDER BY d.starts_at,i.name`,
-      [chef.id, date],
+       GROUP BY d.starts_at,d.ends_at,o.meal_id,i.product_id,i.name,t.ids,t.names ORDER BY d.starts_at,i.name`,
+      [chef.id, date, chef.id, date],
     ),
   };
 }
@@ -201,6 +205,7 @@ const scheduleSchema = z.object({
   preorderEnabled: z.boolean(),
 });
 export async function saveChefSchedule(user: Actor, input: unknown) {
+  await ensureProductDeletionSchema();
   const b = scheduleSchema.parse(input);
   validateMenuDate(b.date);
   await ensurePreorderSchema();
@@ -257,7 +262,7 @@ export async function saveChefSchedule(user: Actor, input: unknown) {
       if (
         !(
           await rows(
-            "SELECT id FROM daily_menu WHERE session_id=? AND meal_id=? AND enabled=TRUE AND (stock>0 OR ?=TRUE) LIMIT 1",
+            "SELECT m.id FROM daily_menu m JOIN products p ON p.id=m.product_id WHERE m.session_id=? AND m.meal_id=? AND m.enabled=TRUE AND p.active=TRUE AND NOT EXISTS (SELECT 1 FROM product_deletions pd WHERE pd.product_id=p.id) AND (m.stock>0 OR ?=TRUE) ORDER BY m.id LIMIT 1 FOR UPDATE",
             [session.id, b.mealId, Boolean(old)],
             db,
           )

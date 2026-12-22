@@ -64,6 +64,7 @@ export function deliverySlotAvailable(slot: DeliverySlot, now = Date.now()) {
   );
 }
 export type MenuOption = {
+  hasToppings?:boolean;
   menuId: string;
   meal: MealId;
   price: number;

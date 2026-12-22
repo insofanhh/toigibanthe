@@ -1,4 +1,7 @@
 "use client";
+import { DeleteProductConfirm } from "./delete-product-confirm";
+import { BrandLoading } from "./brand-loading";
+import { Trash2 } from "lucide-react";
 import { ChefWorkspace } from "./chef-workspace";
 import {
   DeliveryPricingEditor,
@@ -50,6 +53,7 @@ import {
   PanelLeftOpen,
   House,
 } from "lucide-react";
+import { ToppingEditor, type DraftTopping } from "./chef-toppings";
 import { useApp, request, post } from "./providers";
 import { KitchenLocationPicker } from "./kitchen-location-picker";
 import { FilePicker } from "./file-picker";
@@ -62,19 +66,23 @@ import {
 import type { ResolvedLocation } from "@/lib/location-client";
 const AdminOverview = dynamic(
   () => import("./admin-overview").then((m) => m.AdminOverview),
-  { loading: () => <div className="loading">Đang tải tổng quan…</div> },
+  {
+    loading: () => <BrandLoading mode="section" label="Đang tải tổng quan…" />,
+  },
 );
 const AdminUsers = dynamic(
   () => import("./admin-users").then((m) => m.AdminUsers),
-  { loading: () => <div className="loading">Đang tải tài khoản…</div> },
+  {
+    loading: () => <BrandLoading mode="section" label="Đang tải tài khoản…" />,
+  },
 );
 const AdminChefs = dynamic(
   () => import("./admin-chefs").then((m) => m.AdminChefs),
-  { loading: () => <div className="loading">Đang tải bếp…</div> },
+  { loading: () => <BrandLoading mode="section" label="Đang tải bếp…" /> },
 );
 const AdminProducts = dynamic(
   () => import("./admin-products").then((m) => m.AdminProducts),
-  { loading: () => <div className="loading">Đang tải món…</div> },
+  { loading: () => <BrandLoading mode="section" label="Đang tải món…" /> },
 );
 import {
   useLoad,
@@ -85,7 +93,6 @@ import {
   Notice,
   NeedLogin,
   OrderCard,
-  PageLoading,
   BackgroundRefreshNotice,
 } from "./app";
 import {
@@ -186,7 +193,7 @@ export function ChefApplication() {
         </div>
       </>
     );
-  if (!data) return <div className="loading">Đang tải hồ sơ bếp…</div>;
+  if (!data) return <BrandLoading label="Đang tải hồ sơ bếp…" />;
   return (
     <ChefApplicationForm
       key={c?.id || user.id}
@@ -501,7 +508,9 @@ export function ProductForm({
   const { toast } = useApp(),
     [image, setImage] = useState(initial.image_url || ""),
     [busy, setBusy] = useState(false),
-    [error, setError] = useState("");
+    [error, setError] = useState(""),
+    [toppings, setToppings] = useState<DraftTopping[]>(initial.toppings || []),
+    [confirmDelete, setConfirmDelete] = useState(false);
   async function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
@@ -516,6 +525,8 @@ export function ProductForm({
           price: Number(f.get("price")),
           imageUrl: image,
           prepMinutes: Number(f.get("prep")),
+          toppings: toppings.map((t) => ({ ...t, price: Number(t.price) })),
+          toppingVersion: initial.toppingVersion,
           active: f.get("active") === "on",
         },
         initial.id ? "PATCH" : "POST",
@@ -529,80 +540,102 @@ export function ProductForm({
     }
   }
   return (
-    <form className="panel form narrow" aria-busy={busy} onSubmit={save}>
-      <div className="spread">
-        <h2>{initial.id ? "Chỉnh sửa món" : "Thêm món"}</h2>
-        <button type="button" className="text-button" onClick={onClose}>
-          Đóng
-        </button>
-      </div>
-      <Field label="Tên món">
-        <input name="name" defaultValue={initial.name} required />
-      </Field>
-      <Field label="Mô tả">
-        <textarea
-          name="description"
-          defaultValue={initial.description}
-          required
-          minLength={5}
-        />
-      </Field>
-      <Field label="Thành phần / dị ứng">
-        <textarea name="ingredients" defaultValue={initial.ingredients} />
-      </Field>
-      <div className="form-row">
-        <Field label="Giá gốc (đ)">
-          <input
-            name="price"
-            type="number"
-            min="1000"
-            defaultValue={initial.price || 40000}
-            required
-          />
-        </Field>
-        <Field label="Chuẩn bị (phút)">
-          <input
-            name="prep"
-            type="number"
-            min="5"
-            max="180"
-            defaultValue={initial.prep_minutes || 25}
-            required
-          />
-        </Field>
-      </div>
-      <FileUpload onUploaded={setImage} />
-      {image && (
-        <img
-          src={image}
-          alt="Ảnh món"
-          style={{ width: 100, height: 75, borderRadius: 8 }}
+    <>
+      {confirmDelete && (
+        <DeleteProductConfirm
+          product={initial}
+          onClose={() => setConfirmDelete(false)}
+          onDeleted={onSave}
         />
       )}
-      <details className="chef-image-advanced">
-        <summary>Nhập đường dẫn ảnh</summary>
-        <Field label="Đường dẫn ảnh">
-          <input
-            value={image}
-            onChange={(e) => setImage(e.target.value)}
-            placeholder="https://…"
+      <form className="panel form narrow" aria-busy={busy} onSubmit={save}>
+        <div className="spread">
+          <h2>{initial.id ? "Chỉnh sửa món" : "Thêm món"}</h2>
+          <button type="button" className="text-button" onClick={onClose}>
+            Đóng
+          </button>
+        </div>
+        <Field label="Tên món">
+          <input name="name" defaultValue={initial.name} required />
+        </Field>
+        <Field label="Mô tả">
+          <textarea
+            name="description"
+            defaultValue={initial.description}
+            required
+            minLength={5}
           />
         </Field>
-      </details>
-      {!image && <Notice>Chọn ảnh cho món trước khi lưu.</Notice>}
-      <label className="label-checkbox">
-        <input
-          type="checkbox"
-          name="active"
-          defaultChecked={initial.active !== 0}
-        />{" "}
-        Cho phép dùng món trong thực đơn
-      </label>
-      {error && <Notice error>{error}</Notice>}
-      <Button disabled={busy || !image} type="submit">
-        Lưu món
-      </Button>
-    </form>
+        <Field label="Thành phần / dị ứng">
+          <textarea name="ingredients" defaultValue={initial.ingredients} />
+        </Field>
+        <div className="form-row">
+          <Field label="Giá gốc (đ)">
+            <input
+              name="price"
+              type="number"
+              min="1000"
+              defaultValue={initial.price || 40000}
+              required
+            />
+          </Field>
+          <Field label="Chuẩn bị (phút)">
+            <input
+              name="prep"
+              type="number"
+              min="5"
+              max="180"
+              defaultValue={initial.prep_minutes || 25}
+              required
+            />
+          </Field>
+        </div>
+        <ToppingEditor list={toppings} change={setToppings} />
+        <FileUpload onUploaded={setImage} />
+        {image && (
+          <img
+            src={image}
+            alt="Ảnh món"
+            style={{ width: 100, height: 75, borderRadius: 8 }}
+          />
+        )}
+        <details className="chef-image-advanced">
+          <summary>Nhập đường dẫn ảnh</summary>
+          <Field label="Đường dẫn ảnh">
+            <input
+              value={image}
+              onChange={(e) => setImage(e.target.value)}
+              placeholder="https://…"
+            />
+          </Field>
+        </details>
+        {!image && <Notice>Chọn ảnh cho món trước khi lưu.</Notice>}
+        <label className="label-checkbox">
+          <input
+            type="checkbox"
+            name="active"
+            defaultChecked={initial.active !== 0}
+          />{" "}
+          Cho phép dùng món trong thực đơn
+        </label>
+        {error && <Notice error>{error}</Notice>}
+        <Button disabled={busy || !image} type="submit">
+          Lưu món
+        </Button>
+        {initial.id && (
+          <div className="product-delete-action">
+            <button
+              className="text-button"
+              type="button"
+              disabled={busy}
+              onClick={() => setConfirmDelete(true)}
+            >
+              <Trash2 size={17} /> Xóa món
+            </button>
+          </div>
+        )}
+      </form>
+    </>
   );
 }
 export function MenuForm({
@@ -1144,7 +1177,7 @@ export function AdminDashboard() {
           error ? (
             <Notice error>{error}</Notice>
           ) : (
-            <PageLoading label="Đang tải quản trị…" />
+            <BrandLoading mode="section" label="Đang tải quản trị…" />
           )
         ) : (
           <>

@@ -4,6 +4,7 @@ export class AppError extends Error {
     message: string,
     public status = 400,
     public code?: string,
+    public lineId?: string,
   ) {
     super(message);
   }
@@ -36,7 +37,11 @@ export function api(
     } catch (error) {
       if (error instanceof AppError)
         return Response.json(
-          { error: error.message, ...(error.code ? { code: error.code } : {}) },
+          {
+            error: error.message,
+            ...(error.code ? { code: error.code } : {}),
+            ...(error.lineId ? { lineId: error.lineId } : {}),
+          },
           { status: error.status },
         );
       if (error instanceof ZodError)

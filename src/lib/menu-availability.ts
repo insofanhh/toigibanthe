@@ -35,7 +35,7 @@ export function catalogScope(
     values,
   };
 }
-export const AVAILABLE_MENU_SQL = `m.enabled=TRUE AND m.stock>0 AND m.cutoff_at>clock.now_at
+export const AVAILABLE_MENU_SQL = `NOT EXISTS (SELECT 1 FROM product_deletions pd WHERE pd.product_id=p.id) AND m.enabled=TRUE AND m.stock>0 AND m.cutoff_at>clock.now_at
   AND (sm.id IS NULL OR (sm.cutoff_at>clock.now_at AND (
     sm.opens_at<=clock.now_at OR EXISTS (
     SELECT 1 FROM delivery_slots slot WHERE slot.schedule_id=sm.id AND slot.enabled=TRUE
