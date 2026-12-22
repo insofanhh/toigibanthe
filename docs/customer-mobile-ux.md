@@ -15,7 +15,7 @@ Triển khai dựa trên báo cáo User tại .local/user-ux/output/pdf/Bao-cao-
 - Mã yêu cầu và dữ liệu lần gửi được lưu trong sessionStorage theo tài khoản và nhóm. Khi mất phản hồi, tải lại sẽ tra đơn theo mã. Thử lại dùng cùng dữ liệu và mã. Chỉ xóa nhóm sau khi biết mã đơn thành công. Máy chủ giữ cơ chế idempotency và khóa tồn hiện có.
 - Đơn hàng có Đang đặt, Đặt trước và Lịch sử, mỗi đơn thuộc một mục. Đơn chưa trả tiền vẫn nằm trong Đang đặt dù hẹn ngày mai. Đơn đã trả còn chờ bữa nằm trong Đặt trước. Đơn hủy, từ chối, hết hạn và hoàn thành nằm trong Lịch sử. Đã giao vẫn chờ khách xác nhận trong Đang đặt. Danh sách chia trang 20 đơn và đếm trên toàn bộ dữ liệu.
 - Thẻ đơn giữ ảnh, số phần, món, bếp, giá và mã ngắn. Có Thanh toán kèm đếm ngược, Xem tuyến, Đã nhận món hoặc Đặt lại theo trạng thái.
-- Chi tiết khi chờ tiền ưu tiên số tiền, hạn trả, QR và thông tin chép. Khi đã trả, ưu tiên trạng thái và lịch. Tiến trình đủ bảy bước mở trong phần thu gọn và giữ animation hiện có.
+- Chi tiết khi chờ tiền ưu tiên số tiền, hạn trả, QR và thông tin chép. Khi đã trả, ưu tiên trạng thái và lịch. Tiến trình luôn hiển thị, giữ animation hiện có. Chạm từng mốc để xem thời gian và lịch sử của mốc đó.
 - Chỉ kết quả máy chủ mới chuyển trạng thái thanh toán. Báo chuyển thủ công chỉ gửi thông tin cho chef kiểm tra. QR bị ẩn khi hết hạn hoặc cần đối soát. Bản đồ ghi rõ vị trí xe minh họa, chưa phải GPS người giao.
 - Hủy và nhận sớm dùng bảng xác nhận có lịch và tác động. Quyền hủy, thời gian chuẩn bị, xuất phát và giao vẫn kiểm tra ở máy chủ. Luồng bằng chứng và admin xét duyệt giữ nguyên.
 - Đánh giá sau hoàn thành dùng năm nút sao, không chọn sẵn. Giữ danh sách món và nhận xét. Đặt lại vẫn kiểm tra điều kiện rồi mở chi tiết món.

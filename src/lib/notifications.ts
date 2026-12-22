@@ -2,6 +2,147 @@ import { randomUUID } from "node:crypto";
 import { exec, rows, sqlDate, transaction, type DB } from "./db";
 import { AppError } from "./http";
 import { queueNotificationPush } from "./push";
+import {
+  ensureNotificationSchema,
+  notificationSource,
+  notificationScopeSQL,
+  notificationEventSQL,
+} from "./notification-schema";
+import {
+  emptyInboxCounts,
+  notificationGroup,
+  notificationDestination,
+  type InboxScope,
+  type NotificationScope,
+} from "./notification-domain";
+
+type NotificationOptions = {
+  scope?: NotificationScope;
+  eventType?: string;
+  orderId?: string;
+  priority?: "normal" | "high";
+  type?: "chef-application";
+  alertId?: string;
+};
+export async function authorizeInbox(
+  user: { id: string; role: string },
+  scope: InboxScope,
+) {
+  if (scope === "admin" && user.role !== "admin")
+    throw new AppError("Bạn không có quyền xem thông báo này.", 403);
+  if (scope === "chef") {
+    if (!["chef", "admin"].includes(user.role))
+      throw new AppError("Bạn không có quyền xem thông báo bếp.", 403);
+    const [chef] = await rows(
+      "SELECT id FROM chefs WHERE user_id=? AND status='approved'",
+      [user.id],
+    );
+    if (!chef)
+      throw new AppError("Bếp chưa được duyệt hoặc đang tạm ngưng.", 403);
+  }
+}
+const scopeWhere = (scope?: InboxScope) =>
+  scope ? ` AND ${notificationScopeSQL} IN (?, 'shared')` : "";
+export async function unreadNotificationCounts(
+  userId: string,
+  scope?: InboxScope,
+) {
+  await ensureNotificationSchema();
+  const counts = emptyInboxCounts();
+  for (const row of await rows<{
+    category: string;
+    event_type: string;
+    count: number;
+  }>(
+    `SELECT n.category,${notificationEventSQL} event_type,COUNT(*) count FROM ${notificationSource} WHERE n.user_id=? AND n.is_read=FALSE${scopeWhere(scope)} GROUP BY n.category,${notificationEventSQL}`,
+    [userId, ...(scope ? [scope] : [])],
+  )) {
+    counts[notificationGroup(row, scope || "customer")] += Number(row.count);
+    counts.total += Number(row.count);
+  }
+  return counts;
+}
+export async function notificationCounts(userId: string) {
+  const [customer, chef, admin] = await Promise.all(
+    ["customer", "chef", "admin"].map((scope) =>
+      unreadNotificationCounts(userId, scope as InboxScope),
+    ),
+  );
+  return { customer, chef, admin };
+}
+export async function notificationList(
+  userId: string,
+  scope: InboxScope,
+  tab?: string,
+  cursor?: string,
+  open?: string,
+) {
+  await ensureNotificationSchema();
+  const selected = `SELECT n.*, ${notificationScopeSQL} scope,${notificationEventSQL} event_type,nc.order_id,nc.priority,no.code order_code,no.total order_total,no.recipient order_recipient,(SELECT SUM(oi.quantity) FROM order_items oi WHERE oi.order_id=no.id) order_quantity,nch.name chef_name,
+   (SELECT oi.image_url FROM order_items oi WHERE oi.order_id=no.id ORDER BY oi.id LIMIT 1) image_url
+   FROM ${notificationSource} WHERE n.user_id=?${scopeWhere(scope)}`;
+  const values: unknown[] = [userId, scope];
+  let boundary = "";
+  if (cursor) {
+    const [anchor] = await rows<{ created_at: string; id: string }>(
+      "SELECT id,created_at FROM notifications WHERE id=? AND user_id=?",
+      [cursor, userId],
+    );
+    if (!anchor) throw new AppError("Mốc thông báo không hợp lệ.");
+    boundary = " AND (n.created_at < ? OR (n.created_at=? AND n.id<?))";
+    values.push(anchor.created_at, anchor.created_at, anchor.id);
+  }
+  const groupSQL =
+    scope === "chef"
+      ? `CASE WHEN ${notificationEventSQL} LIKE 'REFUND%' OR ${notificationEventSQL}='PAYMENT_REVIEW' THEN 'reconciliation' WHEN n.category='order' THEN 'order' ELSE 'system' END`
+      : "CASE WHEN n.category='order' THEN 'order' WHEN n.category='promotion' THEN 'promotion' ELSE 'news' END";
+  if (tab) {
+    boundary += ` AND (${groupSQL})=?`;
+    values.push(tab);
+  }
+  const list = await rows<any>(
+    selected + boundary + " ORDER BY n.created_at DESC,n.id DESC LIMIT 21",
+    values,
+  );
+  const hasMore = list.length > 20;
+  if (hasMore) list.pop();
+  const opened = open
+    ? (await rows<any>(selected + " AND n.id=?", [userId, scope, open]))[0]
+    : null;
+  const decorate = (n: any) => ({
+    ...n,
+    href: notificationDestination(n),
+    group: notificationGroup(n, scope),
+  });
+  return {
+    notifications: list.map(decorate),
+    opened: opened ? decorate(opened) : null,
+    hasMore,
+    nextCursor: hasMore ? list.at(-1)?.id : null,
+    unreadCounts: await unreadNotificationCounts(userId, scope),
+  };
+}
+export async function notificationReadStates(userId: string, ids: string[]) {
+  if (!ids.length) return { notifications: [] };
+  return {
+    notifications: await rows(
+      "SELECT id,is_read FROM notifications WHERE user_id=? AND id IN (?)",
+      [userId, ids],
+    ),
+  };
+}
+async function emitRead(db: DB, userId: string) {
+  await exec(
+    "INSERT INTO realtime_outbox VALUES (?,?,?,?,NULL)",
+    [
+      randomUUID(),
+      userId,
+      JSON.stringify({ type: "notification-read" }),
+      sqlDate(),
+    ],
+    db,
+  );
+}
 export async function readNotification(userId: string, notificationId: string) {
   await transaction(async (db) => {
     const [notification] = await rows(
@@ -10,35 +151,39 @@ export async function readNotification(userId: string, notificationId: string) {
       db,
     );
     if (!notification) throw new AppError("Không tìm thấy thông báo.", 404);
-    await exec(
+    const changed = await exec(
       "UPDATE notifications SET is_read=TRUE WHERE id=? AND user_id=? AND is_read=FALSE",
       [notificationId, userId],
       db,
     );
+    if (changed.affectedRows) await emitRead(db, userId);
   });
   return {
     ok: true,
     notificationId,
-    unreadCounts: await unreadNotificationCounts(userId),
+    unreadCounts: await unreadNotificationCounts(userId, "customer"),
+    scopedCounts: await notificationCounts(userId),
   };
 }
-export async function unreadNotificationCounts(userId: string) {
-  const counts = { news: 0, order: 0, promotion: 0, total: 0 };
-  for (const row of await rows<{ category: string; count: number }>(
-    "SELECT category,COUNT(*) count FROM notifications WHERE user_id=? AND is_read=FALSE GROUP BY category",
-    [userId],
-  )) {
-    const count = Number(row.count);
-    const group =
-      row.category === "order"
-        ? "order"
-        : row.category === "promotion"
-          ? "promotion"
-          : "news";
-    counts[group] += count;
-    counts.total += count;
-  }
-  return counts;
+export async function readAllNotifications(
+  userId: string,
+  scope: InboxScope,
+  tab?: string,
+) {
+  await ensureNotificationSchema();
+  const groupSQL =
+    scope === "chef"
+      ? `CASE WHEN ${notificationEventSQL} LIKE 'REFUND%' OR ${notificationEventSQL}='PAYMENT_REVIEW' THEN 'reconciliation' WHEN n.category='order' THEN 'order' ELSE 'system' END`
+      : "CASE WHEN n.category='order' THEN 'order' WHEN n.category='promotion' THEN 'promotion' ELSE 'news' END";
+  await transaction(async (db) => {
+    const changed = await exec(
+      `UPDATE ${notificationSource} SET n.is_read=TRUE WHERE n.user_id=? AND n.is_read=FALSE${scopeWhere(scope)}${tab ? ` AND (${groupSQL})=?` : ""}`,
+      [userId, scope, ...(tab ? [tab] : [])],
+      db,
+    );
+    if (changed.affectedRows) await emitRead(db, userId);
+  });
+  return { ok: true, scopedCounts: await notificationCounts(userId) };
 }
 export async function notify(
   db: DB,
@@ -47,13 +192,49 @@ export async function notify(
   title: string,
   body: string,
   href: string,
-  adminAlert?: { type: "chef-application"; alertId: string },
+  options: NotificationOptions = {},
 ) {
+  await ensureNotificationSchema();
   const id = randomUUID(),
     created = sqlDate();
+  const orderId =
+    options.orderId || /^\/orders\/([\w-]+)$/.exec(href)?.[1] || null;
+  let scope = options.scope;
+  if (!scope && orderId) {
+    const [order] = await rows<{ user_id: string; chef_user_id: string }>(
+      "SELECT o.user_id,c.user_id chef_user_id FROM orders o JOIN chefs c ON c.id=o.chef_id WHERE o.id=?",
+      [orderId],
+      db,
+    );
+    scope =
+      order?.user_id === userId
+        ? "customer"
+        : order?.chef_user_id === userId
+          ? "chef"
+          : undefined;
+  }
+  scope ||= href.startsWith("/admin")
+    ? "admin"
+    : href.startsWith("/chef")
+      ? "chef"
+      : "customer";
+  const eventType =
+    options.eventType ||
+    (category === "order"
+      ? "ORDER_UPDATE"
+      : category === "promotion"
+        ? "PROMOTION"
+        : "SYSTEM");
+  const priority =
+    options.priority || (category === "order" ? "high" : "normal");
   await exec(
     "INSERT INTO notifications VALUES (?,?,?,?,?,?,?,?)",
     [id, userId, category, title, body, href, false, created],
+    db,
+  );
+  await exec(
+    "INSERT INTO notification_context (notification_id,scope,event_type,order_id,priority) VALUES (?,?,?,?,?)",
+    [id, scope, eventType, orderId, priority],
     db,
   );
   await exec(
@@ -64,12 +245,17 @@ export async function notify(
       JSON.stringify({
         type: "notification",
         id,
+        scope,
         category,
+        eventType,
+        priority,
         title,
         body,
-        href,
+        href: notificationDestination({ scope, href }),
         created_at: created,
-        ...(adminAlert ? { adminAlert } : {}),
+        ...(options.type
+          ? { adminAlert: { type: options.type, alertId: options.alertId } }
+          : {}),
       }),
       created,
     ],

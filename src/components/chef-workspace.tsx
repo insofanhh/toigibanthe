@@ -859,7 +859,7 @@ export function ChefWorkspace() {
                 </span>
                 <ChevronDown size={17} />
               </summary>
-              <PushSettings />
+              <PushSettings scope="chef" />
             </details>
             <Link className="chef-setting-link" href="/chef?tab=products">
               <BookOpen size={20} />

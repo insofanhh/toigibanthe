@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { rows, exec, sqlDate, transaction, type DB } from "./db";
+import { ensureNotificationSchema } from "./notification-schema";
 import { notify } from "./notifications";
 export async function queueBroadcast(
   db: DB,
@@ -16,6 +17,7 @@ export async function queueBroadcast(
   );
 }
 export async function processBroadcasts() {
+  await ensureNotificationSchema();
   for (let batch = 0; batch < 5; batch++) {
     const processed = await transaction(async (db) => {
       const job = (
@@ -52,6 +54,16 @@ export async function processBroadcasts() {
             job.title,
             job.body,
             job.href,
+            {
+              scope:
+                job.audience === "all"
+                  ? "shared"
+                  : job.audience === "chef"
+                    ? "chef"
+                    : "customer",
+              eventType:
+                job.category === "promotion" ? "PROMOTION" : "ANNOUNCEMENT",
+            },
           );
       await exec(
         "UPDATE broadcast_jobs SET cursor_id=?,done=? WHERE id=?",

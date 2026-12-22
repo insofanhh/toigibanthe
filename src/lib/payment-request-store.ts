@@ -133,6 +133,7 @@ export async function createCancellationRefundRequest(
     "Yêu cầu hoàn tiền",
     `Đơn ${order.code} đã hủy / từ chối. Liên hệ khách để hoàn tiền.`,
     `/orders/${order.id}`,
+    { eventType: "REFUND_REQUEST" },
   );
   await exec(
     "INSERT INTO audit_logs VALUES (?,?,?,?,?,?)",

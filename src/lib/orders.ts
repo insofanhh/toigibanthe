@@ -651,7 +651,10 @@ export async function orderCards<T extends OrderRecord>(orders: T[]) {
         dish_names: [...new Set(dishes.map((i) => i.name))],
         dish_count: new Set(dishes.map((i) => i.product_id)).size,
         item_quantity: dishes.reduce((sum, i) => sum + Number(i.quantity), 0),
-        portions: dishes.map((i) => ({ name: i.name, quantity: Number(i.quantity) })),
+        portions: dishes.map((i) => ({
+          name: i.name,
+          quantity: Number(i.quantity),
+        })),
       };
     }),
   );
@@ -724,6 +727,7 @@ export async function transition(
         "Khách đã báo chuyển khoản",
         `Kiểm tra tiền thực nhận cho đơn ${o.code}.`,
         `/orders/${id}`,
+        { eventType: "PAYMENT_REPORTED" },
       );
       return { ok: true };
     }
@@ -871,6 +875,13 @@ export async function transition(
         ? `Đơn ${o.code} đã hủy / từ chối. Yêu cầu hoàn tiền đã gửi tới bếp.`
         : `Đơn ${o.code} đã cập nhật trạng thái.`,
       `/orders/${id}`,
+      {
+        eventType: refundRequested
+          ? "REFUND_REQUEST"
+          : target === "ACCEPTED"
+            ? "ORDER_PAID"
+            : "ORDER_" + target,
+      },
     );
     if ((isUser || isAdmin) && !refundRequested && o.chef_user_id !== user.id)
       await notify(

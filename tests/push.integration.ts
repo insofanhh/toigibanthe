@@ -24,7 +24,7 @@ import type { Actor } from "../src/lib/domain";
 
 const dbUrl = new URL(process.env.DATABASE_URL!);
 assert.equal(dbUrl.hostname, "127.0.0.1", "Only local fixture DB is allowed");
-assert.equal(dbUrl.port, "3307");
+assert.equal(dbUrl.port, process.env.TEST_MYSQL_PORT || "3307");
 const vapid = webpush.generateVAPIDKeys();
 process.env.VAPID_PUBLIC_KEY = vapid.publicKey;
 process.env.VAPID_PRIVATE_KEY = vapid.privateKey;
@@ -317,6 +317,10 @@ try {
   for (const user of users) {
     await exec("DELETE FROM push_deliveries WHERE user_id=?", [user.id]);
     await exec("DELETE FROM push_subscriptions WHERE user_id=?", [user.id]);
+    await exec(
+      "DELETE c FROM notification_context c JOIN notifications n ON n.id=c.notification_id WHERE n.user_id=?",
+      [user.id],
+    );
     await exec("DELETE FROM notifications WHERE user_id=?", [user.id]);
     await exec("DELETE FROM realtime_outbox WHERE user_id=?", [user.id]);
     await exec("DELETE FROM sessions WHERE user_id=?", [user.id]);

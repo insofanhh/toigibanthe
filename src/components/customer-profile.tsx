@@ -14,7 +14,7 @@ import { PageTitle, NeedLogin } from "./app";
 import { Link } from "./page-motion";
 import { UserAvatar } from "./user-avatar";
 export function CustomerProfile() {
-  const { user, chef, logout, toast } = useApp();
+  const { user, chef, logout, toast, inboxCounts } = useApp();
   if (!user) return <NeedLogin />;
   return (
     <div className="user-profile">
@@ -70,6 +70,12 @@ export function CustomerProfile() {
         )}
         <Link href={chef?.status === "approved" ? "/chef" : "/chef/apply"}>
           <ChefHat size={20} />
+          {inboxCounts.chef > 0 && (
+            <i
+              className="inbox-cross-dot"
+              aria-label="Có thông báo bếp chưa đọc"
+            />
+          )}
           <span>
             {chef?.status === "approved"
               ? "Bếp của tôi"

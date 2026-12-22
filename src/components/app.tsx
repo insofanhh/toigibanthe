@@ -4,6 +4,7 @@ import { UserSheet } from "./user-sheet";
 import { CustomerCart } from "./customer-cart";
 import { CustomerOrderDetail } from "./customer-order-detail";
 import { CustomerNotifications } from "./customer-notifications";
+import { ScopedNotifications } from "./scoped-notifications";
 import { CustomerProfile } from "./customer-profile";
 import { CustomerOrders } from "./customer-orders";
 import { CustomerFavorites } from "./customer-favorites";
@@ -36,7 +37,7 @@ import {
 import dynamic from "next/dynamic";
 import { Link, PageMotion } from "./page-motion";
 import Image from "next/image";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams, usePathname } from "next/navigation";
 import {
   House,
   ShoppingBag,
@@ -427,14 +428,12 @@ function ModeSwitchIcon({
   );
 }
 function Nav({ path }: { path: string }) {
-  const { user, unread } = useApp();
+  const { user, chef, inboxCounts } = useApp();
   const params = useSearchParams();
   const chefMode =
-    user?.role === "chef" &&
-    (path === "/chef" ||
-      path.startsWith("/chef/") ||
-      path.startsWith("/orders/") ||
-      path === "/notifications");
+    (user?.role === "chef" || user?.role === "admin") &&
+    chef?.status === "approved" &&
+    (path === "/chef" || path.startsWith("/chef/"));
   const requestedMode: NavMode = chefMode ? "chef" : "user";
   const [mode, setMode] = useState<NavMode>(requestedMode);
   const [transition, setTransition] = useState<{
@@ -485,12 +484,13 @@ function Nav({ path }: { path: string }) {
     ["/chef?tab=overview", "Tổng quan", ChefHat],
     ["/chef?tab=orders", "Đơn hàng", ShoppingBag],
     ["/chef?tab=menu", "Thực đơn", Utensils],
-    ["/notifications", "Thông báo", Bell],
+    ["/chef/notifications", "Thông báo", Bell],
     ["/", "Chuyển đổi", ModeSwitchIcon],
   ] as const;
   const chefTab = params.get("tab") || "overview";
   function renderNav(navMode: NavMode, animation = "") {
     const items = navMode === "chef" ? chefItems : userItems;
+    const unread = navMode === "chef" ? inboxCounts.chef : inboxCounts.customer;
     return (
       <nav
         className={`bottom-nav ${navMode === "chef" ? "chef-bottom-nav" : ""} ${animation}`}
@@ -502,9 +502,10 @@ function Nav({ path }: { path: string }) {
           const active =
             navMode === "chef"
               ? (baseHref === "/chef" &&
-                  (path === "/chef" || path.startsWith("/chef/")) &&
+                  path === "/chef" &&
                   chefTab === href.split("tab=")[1]) ||
-                (baseHref === "/notifications" && path === "/notifications")
+                (baseHref === "/chef/notifications" &&
+                  path === "/chef/notifications")
               : href === "/"
                 ? path === "/"
                 : path.startsWith(href);
@@ -518,13 +519,27 @@ function Nav({ path }: { path: string }) {
             >
               <span className="nav-icon">
                 <Icon size={21} strokeWidth={1.6} />
-                {href === "/notifications" && unread > 0 && (
-                  <span className="badge">
-                    <AnimatedValue>{unread > 9 ? "9+" : unread}</AnimatedValue>
-                  </span>
-                )}
+                {(href === "/notifications" ||
+                  href === "/chef/notifications") &&
+                  unread > 0 && (
+                    <span className="badge">
+                      <AnimatedValue>
+                        {unread > 9 ? "9+" : unread}
+                      </AnimatedValue>
+                    </span>
+                  )}
               </span>
-              <span>{label}</span>
+              <span>
+                {label}
+                {navMode === "chef" &&
+                  href === "/" &&
+                  inboxCounts.customer > 0 && (
+                    <i
+                      className="inbox-cross-dot"
+                      aria-label="Có thông báo cá nhân chưa đọc"
+                    />
+                  )}
+              </span>
             </Link>
           );
         })}
@@ -619,9 +634,9 @@ export function App({ pathname: path }: { pathname: string }) {
   else if (path.startsWith("/orders/"))
     content = <OrderDetail id={path.split("/")[2]} />;
   else if (path === "/favorites") content = <CustomerFavorites />;
-  else if (path === "/notifications")
-    content =
-      user?.role === "chef" ? <Notifications /> : <CustomerNotifications />;
+  else if (path === "/notifications") content = <CustomerNotifications />;
+  else if (path === "/chef/notifications")
+    content = <ScopedNotifications scope="chef" />;
   else if (path === "/me") content = <CustomerProfile />;
   else if (path === "/me/addresses") content = <Addresses />;
   else if (path === "/me/vouchers") content = <Vouchers />;
@@ -1805,188 +1820,6 @@ export function OrderCard({
     </article>
   );
 }
-function Notifications() {
-  const params = useSearchParams();
-  const router = useRouter();
-  const pushOpened = useRef("");
-  const requestedTab = params.get("tab");
-  function setTab(value: "news" | "order") {
-    const url = new URL(window.location.href);
-    url.searchParams.set("tab", value);
-    window.history.replaceState(null, "", url.pathname + url.search);
-  }
-  const { user, revision, refresh, toast, markNotificationRead } = useApp(),
-    { data, error } = useLoad(user ? "notifications" : null, [revision]),
-    [marking, setMarking] = useState(false);
-  const chefNotifications = user?.role === "chef";
-  const tab =
-    requestedTab === "order"
-      ? "order"
-      : requestedTab === "news"
-        ? "news"
-        : chefNotifications
-          ? "order"
-          : "news";
-  const { data: chefAlerts } = useLoad(
-    chefNotifications ? "chef/workspace?filter=needs" : null,
-    [revision],
-  );
-  useEffect(() => {
-    const id = params.get("open");
-    if (!id || !user || !data || pushOpened.current === id) return;
-    pushOpened.current = id;
-    const url = new URL(window.location.href);
-    url.searchParams.delete("open");
-    window.history.replaceState(null, "", url.pathname + url.search);
-    const notification = data.notifications.find((n: any) => n.id === id);
-    if (!notification) return;
-    void markNotificationRead(id)
-      .then(() => {
-        // Keep the selected group in history so Back returns to the correct tab.
-        const href = notification.href;
-        if (
-          typeof href === "string" &&
-          href.startsWith("/") &&
-          !href.startsWith("//") &&
-          !/[\\\u0000-\u001f]/.test(href)
-        )
-          router.push(href, { transitionTypes: ["page-forward"] });
-      })
-      .catch((e) => toast(e.message));
-  }, [params, user, data, markNotificationRead, router, toast]);
-  if (!user) return <NeedLogin />;
-  const list = data?.notifications || [];
-  const counts = data?.unreadCounts || {
-    news: list.filter(
-      (n: any) => !n.is_read && !["order", "promotion"].includes(n.category),
-    ).length,
-    order: list.filter((n: any) => !n.is_read && n.category === "order").length,
-    promotion: list.filter((n: any) => !n.is_read && n.category === "promotion")
-      .length,
-  };
-  return (
-    <div
-      className={
-        chefNotifications ? "chef-workspace chef-notifications" : undefined
-      }
-    >
-      <PageTitle title="Thông báo">
-        <button
-          className="text-button"
-          disabled={marking || !data}
-          onClick={async () => {
-            setMarking(true);
-            try {
-              await post("notifications", {});
-              refresh();
-            } catch (e) {
-              toast((e as Error).message);
-            } finally {
-              setMarking(false);
-            }
-          }}
-        >
-          Đánh dấu đã đọc
-        </button>
-      </PageTitle>
-      {chefNotifications && <ChefRefundAlert data={chefAlerts} />}
-      <Link
-        href={chefNotifications ? "/chef?tab=settings" : "/me/settings"}
-        className="text-button push-settings-link"
-      >
-        <Bell size={15} />
-        Cài đặt thông báo trên thiết bị
-      </Link>
-      <div className="notification-groups">
-        <button
-          onClick={() => setTab("news")}
-          className={tab === "news" ? "selected" : ""}
-          aria-label={`Tin tức${data ? `, ${counts.news} thông báo chưa đọc` : ""}`}
-          aria-pressed={tab === "news"}
-        >
-          <span className="group-icon">
-            <Mail size={22} />
-          </span>
-          <strong>
-            Tin tức{" "}
-            {data && (
-              <span
-                className="notification-group-count"
-                data-unread={counts.news > 0}
-              >
-                <AnimatedValue>{counts.news}</AnimatedValue>
-              </span>
-            )}
-          </strong>
-          <small>Thông báo từ hệ thống</small>
-        </button>
-        <button
-          onClick={() => setTab("order")}
-          className={tab === "order" ? "selected" : ""}
-          aria-label={`Đơn hàng${data ? `, ${counts.order} thông báo chưa đọc` : ""}`}
-          aria-pressed={tab === "order"}
-        >
-          <span className="group-icon">
-            <ShoppingBag size={22} />
-          </span>
-          <strong>
-            Đơn hàng{" "}
-            {data && (
-              <span
-                className="notification-group-count"
-                data-unread={counts.order > 0}
-              >
-                <AnimatedValue>{counts.order}</AnimatedValue>
-              </span>
-            )}
-          </strong>
-          <small>Trạng thái đơn của bạn</small>
-        </button>
-      </div>
-      {data && (
-        <p className="notification-count-hint">
-          Số hiển thị là thông báo chưa đọc.
-        </p>
-      )}
-      {error && <Notice error>{error}</Notice>}
-      {!data ? (
-        error ? null : (
-          <PageLoading label="Đang tải thông báo…" />
-        )
-      ) : (
-        <NotificationList
-          list={list.filter((n: any) =>
-            tab === "news"
-              ? !["order", "promotion"].includes(n.category)
-              : n.category === "order",
-          )}
-        />
-      )}
-      <Section
-        title={
-          <>
-            Khuyến mãi
-            {data && (
-              <>
-                {" "}
-                (<AnimatedValue>{counts.promotion}</AnimatedValue> chưa đọc)
-              </>
-            )}
-          </>
-        }
-      >
-        {data && (
-          <NotificationList
-            list={list.filter((n: any) => n.category === "promotion")}
-          />
-        )}
-        <Link href="/offers" className="text-button">
-          Xem món đang giảm giá <ArrowRight size={14} />
-        </Link>
-      </Section>
-    </div>
-  );
-}
 export function NotificationList({ list }: { list: any[] }) {
   const { markNotificationRead, toast } = useApp();
   const router = useRouter();
@@ -2957,9 +2790,25 @@ function CheckoutGroup({
 }
 function OrderDetail({ id }: { id: string }) {
   const { user, revision } = useApp();
+  const route = useRouter(),
+    pathname = usePathname();
   const { data, error, reload } = useLoad(user ? "orders/" + id : null, [
     revision,
   ]);
+  const chefOrder =
+    !!user &&
+    data?.order &&
+    data.order.user_id !== user.id &&
+    (data.order.chef_user_id === user.id || user.role === "admin");
+  useEffect(() => {
+    if (!user || !data?.order || user.role === "admin") return;
+    if (chefOrder && pathname.startsWith("/orders/"))
+      route.replace("/chef?tab=orders&order=" + id, {
+        transitionTypes: ["page-forward"],
+      });
+    else if (!chefOrder && pathname === "/chef")
+      route.replace("/orders/" + id, { transitionTypes: ["page-back"] });
+  }, [user, data?.order, chefOrder, pathname, route, id]);
   if (!user) return <NeedLogin />;
   if (!data?.order)
     return error ? (
@@ -2970,7 +2819,7 @@ function OrderDetail({ id }: { id: string }) {
     ) : (
       <PageLoading label="Đang tải đơn…" />
     );
-  const chef = data.order.chef_user_id === user.id || user.role === "admin";
+  const chef = chefOrder;
   return (
     <>
       {error && (

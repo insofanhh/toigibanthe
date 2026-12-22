@@ -14,7 +14,11 @@ import {
   type PushPreferences,
 } from "@/lib/push-client";
 
-export function PushSettings() {
+export function PushSettings({
+  scope = "customer",
+}: {
+  scope?: "customer" | "chef";
+}) {
   const { user } = useApp();
   const [ready, setReady] = useState(false),
     [supported, setSupported] = useState(false),
@@ -105,12 +109,14 @@ export function PushSettings() {
         applicationServerKey: key,
       });
       await setPushIdentity(reg, user.id);
-      await pushRequest("subscribe", {
+      const saved = await pushRequest("subscribe", {
         userId: user.id,
         subscription: subscription.toJSON(),
         preferences,
+        preferenceScope: scope,
       });
-      savePushIntent(user.id, preferences);
+      setPreferences(saved.preferences);
+      savePushIntent(user.id, saved.preferences);
       setActive(true);
       setMessage("Đã bật thông báo trên thiết bị này.");
     } catch (e) {
@@ -159,12 +165,14 @@ export function PushSettings() {
         await registerPushWorker()
       ).pushManager.getSubscription();
       if (!sub) throw new Error("Hãy bật lại thông báo trên thiết bị này.");
-      await pushRequest("subscribe", {
+      const saved = await pushRequest("subscribe", {
         userId: user.id,
         subscription: sub.toJSON(),
         preferences: next,
+        preferenceScope: scope,
       });
-      savePushIntent(user.id, next);
+      setPreferences(saved.preferences);
+      savePushIntent(user.id, saved.preferences);
       setMessage("Đã lưu loại thông báo.");
     } catch (e) {
       setPreferences(preferences);
@@ -201,7 +209,11 @@ export function PushSettings() {
         <Bell size={22} strokeWidth={1.5} />
         <div>
           <h2 id="push-title">Thông báo trên thiết bị</h2>
-          <p>Nhận thông báo đơn hàng và tin mới khi không mở app.</p>
+          <p>
+            {scope === "chef"
+              ? "Chọn thông báo của bếp trên thiết bị này."
+              : "Chọn thông báo cá nhân trên thiết bị này."}
+          </p>
         </div>
       </div>
       {!ready ? (
@@ -232,9 +244,20 @@ export function PushSettings() {
             <legend>Loại thông báo</legend>
             {(
               [
-                ["orders", "Đơn hàng"],
-                ["news", "Tin tức hệ thống"],
-                ["promotions", "Khuyến mãi"],
+                ...(scope === "chef"
+                  ? ([
+                      ["chef_orders", "Đơn hàng mới"],
+                      ["chef_payments", "Thanh toán"],
+                      ["chef_preorders", "Nhắc đơn đặt trước"],
+                      ["chef_refunds", "Đối soát và hoàn tiền"],
+                      ["chef_system", "Thông báo vận hành"],
+                      ["chef_promotions", "Sự kiện khuyến mãi"],
+                    ] as const)
+                  : ([
+                      ["orders", "Đơn hàng của tôi"],
+                      ["news", "Tin tức hệ thống"],
+                      ["promotions", "Khuyến mãi"],
+                    ] as const)),
               ] as const
             ).map(([name, label]) => (
               <label key={name}>
@@ -247,6 +270,11 @@ export function PushSettings() {
               </label>
             ))}
           </fieldset>
+          <p className="muted small">
+            Quyền thông báo dùng chung trên thiết bị. Tắt trên thiết bị sẽ tắt
+            thông báo của cả tài khoản và bếp. Tắt từng loại vẫn giữ lịch sử
+            trong ứng dụng.
+          </p>
           <div className="push-actions">
             <button
               className={"button " + (active ? "secondary" : "")}
@@ -262,7 +290,7 @@ export function PushSettings() {
               ) : (
                 <Bell size={16} />
               )}{" "}
-              {active ? "Tắt thông báo" : "Bật thông báo"}
+              {active ? "Tắt trên thiết bị" : "Bật thông báo"}
             </button>
             {active && (
               <button

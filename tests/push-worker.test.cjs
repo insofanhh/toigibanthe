@@ -175,3 +175,37 @@ test("click validates account and opens the right inbox tab before detail/read",
     "https://toigibanthe.vercel.app/notifications",
   );
 });
+test("chef and customer pushes open separate inboxes and preserve event groups", async () => {
+  const w = setup();
+  await w.identity("a");
+  for (const [scope, category, eventType, path, tab] of [
+    [
+      "chef",
+      "order",
+      "REFUND_REQUEST",
+      "/chef/notifications",
+      "reconciliation",
+    ],
+    ["chef", "order", "ORDER_PAID", "/chef/notifications", "order"],
+    ["chef", "promotion", "PROMOTION", "/chef/notifications", "system"],
+    ["customer", "promotion", "PROMOTION", "/notifications", "promotion"],
+    ["shared", "news", "ANNOUNCEMENT", "/notifications", "news"],
+  ]) {
+    await w.event("push", {
+      data: {
+        json: () => ({
+          id: "n-" + scope + "-" + eventType,
+          userId: "a",
+          title: "Thông báo",
+          scope,
+          category,
+          eventType,
+        }),
+      },
+    });
+    await w.event("notificationclick", { notification: w.shown.at(-1) });
+    const target = new URL(w.navigations.at(-1));
+    assert.equal(target.pathname, path);
+    assert.equal(target.searchParams.get("tab"), tab);
+  }
+});

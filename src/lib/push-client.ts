@@ -4,11 +4,23 @@ export type PushPreferences = {
   orders: boolean;
   news: boolean;
   promotions: boolean;
+  chef_orders: boolean;
+  chef_payments: boolean;
+  chef_preorders: boolean;
+  chef_refunds: boolean;
+  chef_system: boolean;
+  chef_promotions: boolean;
 };
 export const defaultPushPreferences: PushPreferences = {
   orders: true,
   news: true,
   promotions: false,
+  chef_orders: true,
+  chef_payments: true,
+  chef_preorders: true,
+  chef_refunds: true,
+  chef_system: true,
+  chef_promotions: false,
 };
 const intentKey = "tgbd-push-intent";
 let registration: Promise<ServiceWorkerRegistration> | undefined;

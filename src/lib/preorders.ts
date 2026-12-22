@@ -416,6 +416,7 @@ export async function processPreorderReminders() {
           "Sắp đến giờ phục vụ đơn đặt trước",
           `Bạn có ${orders.count} đơn cần xử lý cho ngày ${schedule.service_date}. Kiểm tra thực đơn và khung giao đã nhận.`,
           "/chef?tab=orders&filter=preorder",
+          { eventType: "PREORDER_REMINDER" },
         );
       await exec(
         "UPDATE preorder_meals SET reminded_at=? WHERE id=?",

@@ -102,10 +102,16 @@ import {
   adminChefDetail,
   audit,
 } from "@/lib/manage";
+import { ensureNotificationSchema } from "@/lib/notification-schema";
 import {
   notify,
   readNotification,
   unreadNotificationCounts,
+  notificationCounts,
+  notificationList,
+  notificationReadStates,
+  readAllNotifications,
+  authorizeInbox,
 } from "@/lib/notifications";
 import {
   listPaymentRequests,
@@ -199,7 +205,10 @@ async function dispatch(req: Request) {
     path = url.pathname.slice(5).split("/"),
     [section, action, id] = path,
     method = req.method;
-  if (section === "clock" && method === "GET") return {serverNow:new Date().toISOString()};
+  if (!["clock", "analytics"].includes(section))
+    await ensureNotificationSchema();
+  if (section === "clock" && method === "GET")
+    return { serverNow: new Date().toISOString() };
   if (section === "analytics" && action === "events" && method === "POST") {
     if (Number(req.headers.get("content-length") || 0) > 4096)
       throw new AppError("Sự kiện quá lớn.", 413);
@@ -356,9 +365,20 @@ async function dispatch(req: Request) {
           .min(1)
           .max(100)
           .parse(url.searchParams.get("limit") || 60),
-        sort: z.enum(["near","rating","price"]).parse(url.searchParams.get("sort")||"near"),
-        maxPrice: url.searchParams.has("maxPrice") ? z.coerce.number().int().min(1).max(10000000).parse(url.searchParams.get("maxPrice")) : undefined,
-        receiving: z.enum(["all","regular","preorder"]).parse(url.searchParams.get("receiving")||"all"),
+        sort: z
+          .enum(["near", "rating", "price"])
+          .parse(url.searchParams.get("sort") || "near"),
+        maxPrice: url.searchParams.has("maxPrice")
+          ? z.coerce
+              .number()
+              .int()
+              .min(1)
+              .max(10000000)
+              .parse(url.searchParams.get("maxPrice"))
+          : undefined,
+        receiving: z
+          .enum(["all", "regular", "preorder"])
+          .parse(url.searchParams.get("receiving") || "all"),
         sale: url.searchParams.get("sale") === "true",
         favorite: url.searchParams.get("favorite") === "true",
       },
@@ -437,7 +457,16 @@ async function dispatch(req: Request) {
     const user = (await actor())!;
     if (method === "GET")
       return {
-        availableIds: url.searchParams.has("lat") && url.searchParams.has("lng") ? await availableFavoriteIds(user.id,{...point.parse({lat:Number(url.searchParams.get("lat")),lng:Number(url.searchParams.get("lng"))}),address:""}) : undefined,
+        availableIds:
+          url.searchParams.has("lat") && url.searchParams.has("lng")
+            ? await availableFavoriteIds(user.id, {
+                ...point.parse({
+                  lat: Number(url.searchParams.get("lat")),
+                  lng: Number(url.searchParams.get("lng")),
+                }),
+                address: "",
+              })
+            : undefined,
         favorites: await rows(
           "SELECT p.*,c.name chef_name FROM favorites f JOIN products p ON p.id=f.product_id JOIN chefs c ON c.id=p.chef_id WHERE f.user_id=? ORDER BY f.created_at DESC",
           [user.id],
@@ -470,19 +499,44 @@ async function dispatch(req: Request) {
     const user = (await actor())!;
     if (action && id === "read" && method === "POST")
       return readNotification(user.id, z.string().min(1).max(36).parse(action));
-    if (!action && method === "GET")
-      return {
-        notifications: await rows(
-          "SELECT * FROM notifications WHERE user_id=? ORDER BY created_at DESC LIMIT 100",
-          [user.id],
-        ),
-        unreadCounts: await unreadNotificationCounts(user.id),
-      };
-    if (!action && method === "POST") {
-      await exec("UPDATE notifications SET is_read=TRUE WHERE user_id=?", [
+    if (action === "status" && method === "POST") {
+      const scope = z
+        .enum(["customer", "chef", "admin"])
+        .parse(url.searchParams.get("scope") || "customer");
+      await authorizeInbox(user, scope);
+      return notificationReadStates(
         user.id,
-      ]);
-      return { ok: true };
+        z
+          .object({ ids: z.array(z.string().min(1).max(36)).max(100) })
+          .parse(await req.json()).ids,
+      );
+    }
+    if (action === "counts" && method === "GET")
+      return { scopedCounts: await notificationCounts(user.id) };
+    if (
+      (!action && method === "GET") ||
+      (action === "read-all" && method === "POST")
+    ) {
+      const scope = z
+        .enum(["customer", "chef", "admin"])
+        .parse(url.searchParams.get("scope") || "customer");
+      await authorizeInbox(user, scope);
+      const tab = z
+        .enum(["order", "news", "promotion", "reconciliation", "system"])
+        .optional()
+        .parse(url.searchParams.get("tab") || undefined);
+      if (method === "POST") return readAllNotifications(user.id, scope, tab);
+      return notificationList(
+        user.id,
+        scope,
+        tab,
+        url.searchParams.get("cursor") || undefined,
+        url.searchParams.get("open") || undefined,
+      );
+    }
+    if (!action && method === "POST") {
+      // Old clients can only mark their customer inbox, never chef-only messages.
+      return readAllNotifications(user.id, "customer");
     }
   }
   if (section === "addresses") {
@@ -576,16 +630,25 @@ async function dispatch(req: Request) {
     return {
       vouchers: await rows(
         "SELECT v.id,v.code,v.title,v.chef_id,v.min_subtotal,v.discount_amount,v.expires_at,c.name chef_name FROM vouchers v JOIN chefs c ON c.id=v.chef_id WHERE v.active=TRUE AND v.expires_at>? AND v.used_count<v.max_uses AND NOT EXISTS (SELECT 1 FROM voucher_redemptions vr WHERE vr.voucher_id=v.id AND vr.user_id=?)",
-        [sqlDate(),(await actor(false))?.id||""],
+        [sqlDate(), (await actor(false))?.id || ""],
       ),
     };
   }
   if (section === "orders") {
     const user = (await actor())!;
-    if (action === "list" && method === "GET") return customerOrders(user,url.searchParams);
+    if (action === "list" && method === "GET")
+      return customerOrders(user, url.searchParams);
     if (action === "attempt" && method === "GET") {
-      const key=z.string().uuid().parse(url.searchParams.get("key"));
-      return {id:(await rows<{id:string}>("SELECT id FROM orders WHERE user_id=? AND idempotency_key=?",[user.id,key]))[0]?.id||null};
+      const key = z.string().uuid().parse(url.searchParams.get("key"));
+      return {
+        id:
+          (
+            await rows<{ id: string }>(
+              "SELECT id FROM orders WHERE user_id=? AND idempotency_key=?",
+              [user.id, key],
+            )
+          )[0]?.id || null,
+      };
     }
     if (action === "quote" && method === "POST")
       return quoteOrder(
@@ -989,6 +1052,7 @@ async function dispatch(req: Request) {
           "Hồ sơ bếp cập nhật",
           `${c.name}: ${b.status === "approved" ? "Đã được duyệt" : b.reason || "Vui lòng kiểm tra hồ sơ."}`,
           "/chef",
+          { scope: "customer", eventType: "CHEF_APPLICATION" },
         );
         await audit(db, user, "chef.status", id!, b);
         await analyticsLive(db, id!);

@@ -160,7 +160,7 @@ export function ChefOrderCard({
         : "";
   return (
     <article className={`chef-order-card ${quick ? "can-cook" : ""}`}>
-      <Link className="chef-order-open" href={"/orders/" + o.id}>
+      <Link className="chef-order-open" href={"/chef?tab=orders&order=" + o.id}>
         <div className="chef-card-row">
           <span
             className="status"
@@ -261,7 +261,10 @@ export function ChefOrderCard({
           Bắt đầu nấu
         </button>
       ) : (
-        <Link className="chef-order-more" href={"/orders/" + o.id}>
+        <Link
+          className="chef-order-more"
+          href={"/chef?tab=orders&order=" + o.id}
+        >
           Xem đơn <ChevronRight size={16} />
         </Link>
       )}

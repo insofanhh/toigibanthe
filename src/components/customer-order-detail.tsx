@@ -362,19 +362,11 @@ export function CustomerOrderDetail({
           <p className="small muted">Bạn đã đồng ý nhận sớm.</p>
         )}
       </section>
-      {!pending && (
-        <details className="user-disclosure user-progress-disclosure">
-          <summary>
-            <span>Tiến trình · {ORDER_LABELS[o.status]}</span>
-            <span className="small muted">Chi tiết</span>
-          </summary>
-          <OrderProgress
-            status={o.status}
-            events={data.events || []}
-            confirmedAt={o.payment_confirmed_at}
-          />
-        </details>
-      )}
+      <OrderProgress
+        status={o.status}
+        events={data.events || []}
+        confirmedAt={o.payment_confirmed_at}
+      />
       {data.paymentRequests?.length > 0 && (
         <PaymentRequestList
           orderId={id}

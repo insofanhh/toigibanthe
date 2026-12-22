@@ -1,4 +1,4 @@
-param([string]$MySqlBinary='C:\laragon\bin\mysql\mysql-8.0.30-winx64\bin\mysqld.exe')
+﻿param([string]$MySqlBinary='C:\laragon\bin\mysql\mysql-8.0.30-winx64\bin\mysqld.exe')
 $ErrorActionPreference='Stop'
 $taskRoot=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $taskData=[IO.Path]::GetFullPath((Join-Path $taskRoot '.local\mysql-data'))

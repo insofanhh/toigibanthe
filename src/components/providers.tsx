@@ -14,6 +14,7 @@ import {
   type ReactNode,
 } from "react";
 import type { Actor, Dish, Location } from "@/lib/domain";
+import { notificationInbox } from "@/lib/notification-domain";
 import { useRouter } from "next/navigation";
 import { ClientLoadCache } from "@/lib/client-load-cache";
 import { usePwaInstall } from "./pwa-install";
@@ -53,6 +54,7 @@ import {
 type ToastOptions = {
   key?: string;
   duration?: number;
+  href?: string;
 };
 type Context = {
   serverDate: string;
@@ -72,6 +74,7 @@ type Context = {
   location: Location | null;
   cart: CartLine[];
   unread: number;
+  inboxCounts: { customer: number; chef: number; admin: number };
   revision: number;
   toast: (message: string, options?: ToastOptions) => void;
   dismissToast: (key: string) => void;
@@ -102,6 +105,11 @@ export function Providers({ children }: { children: ReactNode }) {
     [location, setLocationState] = useState<Location | null>(null),
     [cart, setCart] = useState<CartLine[]>([]),
     [unread, setUnread] = useState(0),
+    [inboxCounts, setInboxCounts] = useState({
+      customer: 0,
+      chef: 0,
+      admin: 0,
+    }),
     [revision, setRevision] = useState(0),
     [messages, setMessages] = useState<({ text: string } & ToastOptions)[]>([]),
     [locationOpen, setLocationOpen] = useState(false),
@@ -110,6 +118,7 @@ export function Providers({ children }: { children: ReactNode }) {
   const authIdentity = useRef("");
   const authSequence = useRef(0);
   const notificationSequence = useRef(0);
+  const receivedNotifications = useRef(new Set<string>());
   const notificationReadQueue = useRef<Promise<void>>(Promise.resolve());
   const message = messages[0];
   const toast = useCallback((text: string, options: ToastOptions = {}) => {
@@ -156,23 +165,18 @@ export function Providers({ children }: { children: ReactNode }) {
           );
           if (authIdentity.current !== identity) return;
           ++notificationSequence.current;
-          setUnread(result.unreadCounts.total);
-          const key = `${identity}:notifications`;
-          const cached = loadCache.read<any>(key).data;
-          if (cached)
-            loadCache.set(key, {
-              ...cached,
-              unreadCounts: result.unreadCounts,
-              notifications: cached.notifications.map((n: any) =>
-                n.id === id ? { ...n, is_read: 1 } : n,
-              ),
-            });
+          setUnread(result.scopedCounts.customer.total);
+          setInboxCounts({
+            customer: result.scopedCounts.customer.total,
+            chef: result.scopedCounts.chef.total,
+            admin: result.scopedCounts.admin.total,
+          });
           refresh();
         });
       notificationReadQueue.current = operation;
       return operation;
     },
-    [loadCache, refresh],
+    [refresh],
   );
   const refreshAuth = useCallback(async () => {
     const sequence = ++authSequence.current;
@@ -186,6 +190,7 @@ export function Providers({ children }: { children: ReactNode }) {
       if (authIdentity.current !== identity) {
         loadCache.clear();
         setUnread(0);
+        setInboxCounts({ customer: 0, chef: 0, admin: 0 });
       }
       authIdentity.current = identity;
       setUser(data.user);
@@ -221,6 +226,7 @@ export function Providers({ children }: { children: ReactNode }) {
     setUser(null);
     setChef(null);
     setUnread(0);
+    setInboxCounts({ customer: 0, chef: 0, admin: 0 });
     setAuthError("");
     setAuthReady(true);
     await clearDevicePush().catch(() => {});
@@ -256,25 +262,37 @@ export function Providers({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!user) {
       setUnread(0);
+      setInboxCounts({ customer: 0, chef: 0, admin: 0 });
       return;
     }
     const controller = new AbortController();
-    const sequence = ++notificationSequence.current;
-    request("notifications", { signal: controller.signal })
-      .then((r) => {
-        if (
-          sequence !== notificationSequence.current ||
-          controller.signal.aborted
-        )
-          return;
-        setUnread(
-          r.unreadCounts?.total ??
-            r.notifications.filter((n: { is_read: number }) => !n.is_read)
-              .length,
-        );
-      })
-      .catch(() => {});
-    return () => controller.abort();
+    const update = () => {
+      if (document.visibilityState === "hidden") return;
+      const sequence = ++notificationSequence.current;
+      request("notifications/counts", { signal: controller.signal })
+        .then((r) => {
+          if (
+            sequence !== notificationSequence.current ||
+            controller.signal.aborted
+          )
+            return;
+          setUnread(r.scopedCounts.customer.total);
+          setInboxCounts({
+            customer: r.scopedCounts.customer.total,
+            chef: r.scopedCounts.chef.total,
+            admin: r.scopedCounts.admin.total,
+          });
+        })
+        .catch(() => {});
+    };
+    update();
+    const interval = setInterval(update, 30000);
+    window.addEventListener("focus", update);
+    return () => {
+      controller.abort();
+      clearInterval(interval);
+      window.removeEventListener("focus", update);
+    };
   }, [user, revision]);
   useEffect(() => {
     if (!user) return;
@@ -291,6 +309,7 @@ export function Providers({ children }: { children: ReactNode }) {
       }, 100);
     };
     const connect = async () => {
+      const connectedAt = clock.now();
       try {
         const { ticket } = await request("realtime/ticket");
         if (stopped) return;
@@ -346,7 +365,14 @@ export function Providers({ children }: { children: ReactNode }) {
               window.dispatchEvent(
                 new CustomEvent("tgbd:admin-chef-applications"),
               );
+            if (data.type === "notification-read") scheduleRefresh();
             if (data.type === "notification") {
+              if (receivedNotifications.current.has(data.id)) return;
+              receivedNotifications.current.add(data.id);
+              if (receivedNotifications.current.size > 500)
+                receivedNotifications.current.delete(
+                  receivedNotifications.current.values().next().value!,
+                );
               if (
                 user.role === "admin" &&
                 data.adminAlert?.type === "chef-application"
@@ -359,7 +385,36 @@ export function Providers({ children }: { children: ReactNode }) {
                   }),
                 );
                 if (window.location.pathname === "/admin") return;
-              } else toast(data.title);
+              } else {
+                const chefArea =
+                  window.location.pathname === "/chef" ||
+                  window.location.pathname.startsWith("/chef/");
+                const crossed = data.scope === "chef" && !chefArea;
+                if (
+                  (!data.created_at ||
+                    parseUTC(data.created_at).getTime() >= connectedAt) &&
+                  !(
+                    chefArea &&
+                    data.scope === "customer" &&
+                    data.category !== "order"
+                  ) &&
+                  !(crossed && data.priority !== "high")
+                )
+                  toast(
+                    (crossed
+                      ? "Bếp của bạn · "
+                      : chefArea && data.scope === "customer"
+                        ? "Đơn mua của bạn · "
+                        : "") + data.title,
+                    {
+                      key: "notification-" + data.id,
+                      href:
+                        notificationInbox(data.scope) +
+                        "?open=" +
+                        encodeURIComponent(data.id),
+                    },
+                  );
+              }
               scheduleRefresh();
             }
           } catch {}
@@ -549,6 +604,7 @@ export function Providers({ children }: { children: ReactNode }) {
         location,
         cart,
         unread,
+        inboxCounts,
         revision,
         toast,
         dismissToast,
@@ -609,6 +665,20 @@ export function Providers({ children }: { children: ReactNode }) {
       {message && (
         <div className="toast" role="status">
           <span>{message.text}</span>
+          {message.href && (
+            <button
+              onClick={() => {
+                router.push(message.href!, {
+                  transitionTypes: ["page-forward"],
+                });
+                setMessages((current) =>
+                  current.filter((item) => item !== message),
+                );
+              }}
+            >
+              Xem
+            </button>
+          )}
         </div>
       )}
     </AppContext.Provider>

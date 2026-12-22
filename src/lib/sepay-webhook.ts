@@ -232,6 +232,7 @@ export async function receiveSePay(chefId: string, request: Request) {
         "Giao dịch cần đối soát",
         `Đơn ${order!.code}: ${note}`,
         `/orders/${order!.id}`,
+        { eventType: "PAYMENT_REVIEW" },
       );
       await notify(
         db,
@@ -338,6 +339,7 @@ export async function receiveSePay(chefId: string, request: Request) {
       "Thanh toán thành công",
       `Bếp đã nhận đơn ${order.code}. Thanh toán đã được xác nhận.`,
       `/orders/${order.id}`,
+      { eventType: "ORDER_PAID" },
     );
     await notify(
       db,
@@ -346,6 +348,7 @@ export async function receiveSePay(chefId: string, request: Request) {
       "Đơn đã thanh toán",
       `Đơn ${order.code} đã được tự động nhận. Kiểm tra thời gian chuẩn bị và giao món.`,
       `/orders/${order.id}`,
+      { eventType: "ORDER_PAID" },
     );
     return result("PAID");
   });

@@ -1,3 +1,4 @@
+import { ensureNotificationSchema } from "../../src/lib/notification-schema";
 import { processPreorderReminders } from "../../src/lib/preorders";
 import { createServer } from "node:http";
 import { WebSocketServer, WebSocket } from "ws";
@@ -151,6 +152,7 @@ const jobs = setInterval(async () => {
   if (jobsBusy) return;
   jobsBusy = true;
   try {
+    await ensureNotificationSchema();
     if (pushConfig().configured) await ensurePushSchema();
     await expireOrders();
     await processDeliveryReminders();

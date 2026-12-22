@@ -80,6 +80,8 @@ self.addEventListener("push", (event) => {
                 id: payload.id,
                 userId,
                 category: payload.category,
+                scope: payload.scope,
+                eventType: payload.eventType,
                 href: localHref(payload.href),
               }
             : { href: "/notifications" },
@@ -100,8 +102,8 @@ self.addEventListener("notificationclick", (event) => {
         if (user?.id === data.userId && (await identity()) === data.userId) {
           href = String(data.id || "").startsWith("test-")
             ? "/me/settings"
-            : "/notifications?tab=" +
-              (data.category === "order" ? "order" : "news") +
+            : (data.scope === "chef" ? "/chef/notifications" : "/notifications") + "?tab=" +
+              (data.scope === "chef" ? (data.category === "order" ? (data.eventType?.startsWith("REFUND") || data.eventType === "PAYMENT_REVIEW" ? "reconciliation" : "order") : "system") : data.category === "order" ? "order" : data.category === "promotion" ? "promotion" : "news") +
               "&open=" +
               encodeURIComponent(data.id);
         }

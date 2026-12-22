@@ -121,6 +121,7 @@ export async function submitPaymentRequest(
       b.kind === "REFUND" ? "Yêu cầu hoàn tiền" : "Yêu cầu đối soát",
       `Đơn ${o.code} có yêu cầu của khách cần xử lý.`,
       `/orders/${o.id}`,
+      { eventType: "REFUND_REQUEST" },
     );
   });
   return { ok: true };
@@ -199,6 +200,7 @@ export async function submitPaymentResolution(
       "Yêu cầu đang chờ hệ thống",
       `Bếp đã gửi bằng chứng giải quyết cho đơn ${o.code}. Hệ thống đang kiểm tra.`,
       `/orders/${o.id}`,
+      { eventType: "REFUND_REVIEW" },
     );
     const admins = await rows<{ id: string }>(
       "SELECT id FROM users WHERE role='admin' AND active=TRUE",
@@ -213,6 +215,7 @@ export async function submitPaymentResolution(
         "Bằng chứng đối soát chờ duyệt",
         `Bếp đã gửi bằng chứng giải quyết cho đơn ${o.code}.`,
         "/admin?tab=payments",
+        { eventType: "REFUND_REVIEW" },
       );
     await log(db, user, "payment.resolution.submit", b.requestId, b);
   });
@@ -298,6 +301,7 @@ export async function reviewPaymentException(
         status === "OPEN" ? "Cần bổ sung bằng chứng" : "Yêu cầu đã xử lý",
         `Đơn ${o.code}: ${b.note}`,
         `/orders/${o.id}`,
+        { eventType: "REFUND_UPDATE" },
       );
     await log(db, user, "payment.exception.review", requestId, {
       ...b,

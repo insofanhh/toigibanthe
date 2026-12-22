@@ -940,14 +940,6 @@ body:has(.main[data-page="cart"]) .toast {
   display: flex;
   align-items: center;
 }
-.user-progress-disclosure .panel {
-  margin: 0;
-  padding: 14px;
-  border: 0;
-}
-.user-progress-disclosure .order-tracking > .spread {
-  display: none;
-}
 .user-rating {
   display: flex;
   gap: 4px;
@@ -1338,4 +1330,207 @@ body:has(.main[data-page="cart"]) .toast {
 }
 .user-sheet:has(.address-picker) > .user-sheet-content {
   padding-top: 0;
+}
+/* Role-specific notification inboxes */
+.scoped-inbox {
+  max-width: 760px;
+  margin-inline: auto;
+}
+.inbox-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin: 14px 0 8px;
+}
+.inbox-tabs button {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 10px 6px;
+  border: 1px solid var(--border, #e4e8e1);
+  border-radius: 12px;
+  background: #fff;
+  font: inherit;
+  font-size: 13px;
+  color: var(--muted, #7b857d);
+  white-space: nowrap;
+}
+.inbox-tabs button.selected {
+  color: #216d54;
+  background: #edf5ef;
+  border-color: #9fc8b5;
+}
+.inbox-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 9px;
+  background: #c83e45;
+  color: #fff;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.inbox-day {
+  font-size: 12px;
+  font-weight: 500;
+  color: #737e77;
+  margin: 20px 0 8px;
+}
+.inbox-list {
+  display: grid;
+  gap: 3px;
+}
+.inbox-entry {
+  display: flex;
+  gap: 11px;
+  align-items: flex-start;
+  padding: 14px 12px;
+  border: 1px solid #e5e9e3;
+  border-radius: 14px;
+  background: #fff;
+  color: inherit;
+  text-decoration: none;
+  transition: background 0.18s;
+}
+.inbox-entry.unread {
+  background: #f0f7f2;
+  border-color: #d8e9dd;
+}
+.inbox-symbol {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 40px;
+  height: 40px;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #f0f2ef;
+  color: #738077;
+}
+.inbox-symbol img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.inbox-symbol[data-tone="info"] {
+  background: #eaf2fb;
+  color: #3d739d;
+}
+.inbox-symbol[data-tone="danger"] {
+  background: #ffebed;
+  color: #be4751;
+}
+.inbox-symbol[data-tone="warning"] {
+  background: #fff2db;
+  color: #a87225;
+}
+.inbox-symbol[data-tone="success"] {
+  background: #dff5e6;
+  color: #247354;
+}
+.inbox-symbol[data-tone="purple"] {
+  background: #eee8ff;
+  color: #7859b2;
+}
+.inbox-copy {
+  flex: 1;
+  min-width: 0;
+}
+.inbox-entry-top {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  flex-wrap: wrap;
+}
+.inbox-entry-top strong {
+  flex: 1;
+  min-width: 115px;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.45;
+}
+.inbox-entry time {
+  font-size: 10px;
+  color: #849087;
+  white-space: nowrap;
+}
+.inbox-copy p {
+  font-size: 12px;
+  line-height: 1.55;
+  color: #67776d;
+  margin: 5px 0;
+  overflow-wrap: anywhere;
+}
+.inbox-copy small {
+  font-size: 11px;
+  color: #75847a;
+}
+.inbox-end {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  flex: 0 0 10px;
+  color: #7a8b80;
+  padding-top: 5px;
+}
+.inbox-end i,
+.inbox-cross-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  min-width: 6px;
+  border-radius: 50%;
+  background: #cb414b;
+  vertical-align: middle;
+}
+.inbox-cross-dot {
+  margin-left: 5px;
+}
+.inbox-more {
+  display: flex;
+  margin: 18px auto;
+}
+.inbox-end-label {
+  text-align: center;
+  font-size: 12px;
+  color: #7b857d;
+  margin: 18px 0;
+}
+.toast button {
+  flex-shrink: 0;
+  color: #fff;
+  background: transparent;
+  border: 0;
+  padding: 7px 9px;
+  text-decoration: underline;
+  font: inherit;
+  font-size: 12px;
+}
+@media (max-width: 360px) {
+  .inbox-tabs button {
+    font-size: 12px;
+    gap: 4px;
+  }
+  .inbox-entry {
+    padding: 12px 9px;
+    gap: 8px;
+  }
+  .inbox-symbol {
+    flex-basis: 34px;
+    height: 34px;
+  }
+  .inbox-entry-top strong {
+    min-width: 95px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .inbox-entry {
+    transition: none;
+  }
 }

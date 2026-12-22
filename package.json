@@ -47,7 +47,9 @@
     "test:push": "tsx --env-file=.env.local tests/push.integration.ts",
     "test:push:worker": "node --test tests/push-worker.test.cjs",
     "test:preorders": "tsx --env-file=.env.local tests/preorders.integration.ts",
-    "test:preorders:browser": "node tests/preorders.browser.cjs"
+    "test:preorders:browser": "node tests/preorders.browser.cjs",
+    "test:notifications": "tsx --env-file=.env.local tests/notification-scopes.integration.ts",
+    "test:notifications:browser": "tsx --env-file=.env.local tests/notification-scopes.browser.ts"
   },
   "dependencies": {
     "@vercel/blob": "^2.8.0",

@@ -37,6 +37,8 @@ const bank = {
 };
 let key = "";
 async function api(path: string, body?: unknown, who = 0) {
+  if (path === "notifications" && body === undefined)
+    path += "?scope=" + (who === 0 ? "chef" : "customer");
   const r = await fetch(base + "/api/" + path, {
     method: body === undefined ? "GET" : "POST",
     headers: {
@@ -342,7 +344,7 @@ try {
   );
   assert.ok(
     (await api("notifications")).data.notifications.some(
-      (n: any) => n.href === `/orders/${adminOrder.id}`,
+      (n: any) => n.href === `/chef?tab=orders&order=${adminOrder.id}`,
     ),
   );
   for (const table of ["order_items", "order_events", "sepay_order_settings"])
@@ -545,7 +547,7 @@ try {
     notices.some(
       (n: any) =>
         n.title === "Yêu cầu hoàn tiền" &&
-        n.href === `/orders/${requestOrder.id}`,
+        n.href === `/chef?tab=orders&order=${requestOrder.id}`,
     ),
   );
   await exec("INSERT INTO payment_exceptions VALUES (?,?,?,?,?,?,?,?)", [
@@ -823,7 +825,7 @@ try {
   ).data.notifications.filter(
     (n: any) =>
       n.title === "Yêu cầu hoàn tiền" &&
-      n.href === `/orders/${beforeAcceptance.id}`,
+      n.href === `/chef?tab=orders&order=${beforeAcceptance.id}`,
   );
   assert.equal(chefRefundNotices.length, 1);
   assert.equal(
@@ -1628,8 +1630,10 @@ try {
   }
   const notifications = await api("notifications", undefined, 3);
   assert.equal(notifications.status, 200);
-  assert.equal(notifications.data.notifications.length, 100);
+  assert.equal(notifications.data.notifications.length, 20);
   assert.deepEqual(notifications.data.unreadCounts, {
+    reconciliation: 0,
+    system: 0,
     news: 2,
     order: 105,
     promotion: 2,
@@ -1651,12 +1655,16 @@ try {
   assert.equal(readB.status, 200);
   for (const result of [readA, readB])
     assert.deepEqual(result.data.unreadCounts, {
+      reconciliation: 0,
+      system: 0,
       news: 2,
       order: 104,
       promotion: 2,
       total: 108,
     });
   assert.deepEqual((await api(readPath, {}, 3)).data.unreadCounts, {
+    reconciliation: 0,
+    system: 0,
     news: 2,
     order: 104,
     promotion: 2,
@@ -1676,7 +1684,7 @@ try {
   await api("notifications", {}, 3);
   assert.deepEqual(
     (await api("notifications", undefined, 3)).data.unreadCounts,
-    { news: 0, order: 0, promotion: 0, total: 0 },
+    { reconciliation: 0, system: 0, news: 0, order: 0, promotion: 0, total: 0 },
   );
   console.log(
     "PASS: số chưa đọc theo nhóm và tổng khớp kể cả hơn 100 thông báo; bỏ thông báo đã đọc và cập nhật về 0 khi đánh dấu đã đọc",
@@ -1723,6 +1731,10 @@ try {
       "DELETE FROM realtime_outbox WHERE CAST(payload AS CHAR) LIKE ?",
       [pattern],
     );
+    await exec(
+      "DELETE c FROM notification_context c JOIN notifications n ON n.id=c.notification_id WHERE n.body LIKE ?",
+      [pattern],
+    );
     await exec("DELETE FROM notifications WHERE body LIKE ?", [pattern]);
   }
   if (users.length)
@@ -1766,6 +1778,10 @@ try {
   for (const u of users) {
     await exec("DELETE FROM audit_logs WHERE actor_id=?", [u.id]);
     await exec("DELETE FROM sessions WHERE user_id=?", [u.id]);
+    await exec(
+      "DELETE c FROM notification_context c JOIN notifications n ON n.id=c.notification_id WHERE n.user_id=?",
+      [u.id],
+    );
     await exec("DELETE FROM notifications WHERE user_id=?", [u.id]);
     await exec(
       "DELETE r FROM outbox_receipts r JOIN realtime_outbox o ON o.id=r.event_id WHERE o.user_id=?",
