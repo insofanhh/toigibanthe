@@ -20,6 +20,7 @@ type Entry = {
   updatedAt: number;
   controller?: AbortController;
   promise?: Promise<void>;
+  refreshFetcher?: (signal: AbortSignal) => Promise<unknown>;
 };
 
 /** In-memory cache owned by one app session, never shared across server requests. */
@@ -78,9 +79,13 @@ export class ClientLoadCache {
     force = false,
   ) {
     const previous = this.entries.get(key);
-    if (previous?.promise && !force) return previous.promise;
+    if (previous?.promise) {
+      // Passive readers share the running request. A data change queues one
+      // follow-up using the latest fetcher instead of cancelling useful work.
+      if (force) previous.refreshFetcher = fetcher;
+      return previous.promise;
+    }
     const snapshot = this.read<T>(key);
-    previous?.controller?.abort();
     const controller = new AbortController();
     const entry: Entry = {
       snapshot: { data: snapshot.data, error: "", loading: true },
@@ -91,23 +96,38 @@ export class ClientLoadCache {
     const current = () =>
       this.entries.get(key) === entry && !controller.signal.aborted;
     entry.promise = Promise.resolve()
-      .then(() => fetcher(controller.signal))
-      .then((data) => {
-        if (current()) entry.snapshot = { data, error: "", loading: false };
-      })
-      .catch((error: Error) => {
-        if (current())
-          entry.snapshot = {
-            data: entry.snapshot.data,
-            error: error.message,
-            loading: false,
-          };
+      .then(async () => {
+        let next: ((signal: AbortSignal) => Promise<unknown>) | undefined =
+          entry.refreshFetcher || fetcher;
+        while (next && current()) {
+          next = entry.refreshFetcher || next;
+          entry.refreshFetcher = undefined;
+          try {
+            const data = await next(controller.signal);
+            if (!current()) return;
+            entry.snapshot = { data, error: "", loading: true };
+          } catch (error) {
+            if (!current()) return;
+            entry.snapshot = {
+              data: entry.snapshot.data,
+              error: (error as Error).message,
+              loading: true,
+            };
+          }
+          next = entry.refreshFetcher;
+          if (next) this.emit(key);
+        }
       })
       .finally(() => {
         if (!current()) return;
+        // A change can arrive between the last result and this settlement job.
+        const queued = entry.refreshFetcher;
         entry.updatedAt = Date.now();
         entry.promise = undefined;
         entry.controller = undefined;
+        entry.refreshFetcher = undefined;
+        entry.snapshot = { ...entry.snapshot, loading: false };
+        if (queued) return this.load(key, queued, true);
         this.emit(key);
         this.prune();
       });

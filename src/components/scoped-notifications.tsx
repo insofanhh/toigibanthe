@@ -135,9 +135,10 @@ export function ScopedNotifications({ scope }: { scope: "customer" | "chef" }) {
     "&tab=" +
     tab +
     (open ? "&open=" + encodeURIComponent(open) : "");
-  const { data, error, reload } = useLoad<Page>(allowed ? api : null, [
-    revision,
-  ]);
+  const { data, error, reload, revalidate } = useLoad<Page>(
+    allowed ? api : null,
+    [revision],
+  );
   const { data: alerts } = useLoad(
     isChef && allowed ? "chef/workspace?filter=needs" : null,
     [revision],
@@ -167,13 +168,13 @@ export function ScopedNotifications({ scope }: { scope: "customer" | "chef" }) {
   const hasMore = pages ? pages.hasMore : data?.hasMore,
     cursor = pages ? pages.cursor : data?.nextCursor;
   useEffect(() => {
-    const interval = setInterval(reload, 30000);
-    window.addEventListener("focus", reload);
+    const interval = setInterval(revalidate, 30000);
+    window.addEventListener("focus", revalidate);
     return () => {
       clearInterval(interval);
-      window.removeEventListener("focus", reload);
+      window.removeEventListener("focus", revalidate);
     };
-  }, [reload]);
+  }, [revalidate]);
   useEffect(() => {
     const id = setInterval(() => setClock(serverNow()), 60000);
     return () => clearInterval(id);

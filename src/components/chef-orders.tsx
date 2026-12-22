@@ -66,7 +66,7 @@ export function useChefWork(enabled = true) {
   useEffect(() => {
     if (!enabled) return;
     const reload = () => {
-      if (document.visibilityState === "visible") result.reload();
+      if (document.visibilityState === "visible") result.revalidate();
     };
     const timer = setInterval(reload, 30000);
     const remaining = boundary
@@ -75,7 +75,7 @@ export function useChefWork(enabled = true) {
     const timeout =
       remaining !== null
         ? setTimeout(
-            reload,
+            result.reload,
             Math.min(2147483647, Math.max(300, remaining + 150)),
           )
         : undefined;
@@ -87,7 +87,7 @@ export function useChefWork(enabled = true) {
       document.removeEventListener("visibilitychange", reload);
       window.removeEventListener("focus", reload);
     };
-  }, [enabled, boundary, result.reload, serverNow]);
+  }, [enabled, boundary, result.reload, result.revalidate, serverNow]);
   return result;
 }
 export function ChefRefundAlert({ data }: { data: any }) {

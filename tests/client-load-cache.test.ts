@@ -30,16 +30,91 @@ test("keeps loaded orders visible during refresh and navigation", async () => {
   assert.deepEqual(cache.read(key).data, { orders: [] });
 });
 
-test("late responses cannot replace a newer request or a different account", async () => {
+test("a change during a read waits for the latest refresh without cancelling the running read", async () => {
   const cache = new ClientLoadCache();
   const first = deferred<string>();
-  const old = cache.load("user-a:orders", () => first.promise);
+  let signal: AbortSignal | undefined;
+  const old = cache.load("user-a:orders", (value) => {
+    signal = value;
+    return first.promise;
+  });
   await Promise.resolve();
-  await cache.load("user-a:orders", async () => "updated", true);
+  const latest = cache.load("user-a:orders", async () => "updated", true);
+  assert.equal(latest, old);
+  assert.equal(signal?.aborted, false);
   first.resolve("old");
-  await old;
+  await latest;
   assert.equal(cache.read("user-a:orders").data, "updated");
   assert.equal(cache.read("user-b:orders"), pendingLoad);
+});
+
+test("bursts join passive reads and keep only the latest queued fetcher", async () => {
+  const cache = new ClientLoadCache();
+  const first = deferred<string>();
+  let requests = 0;
+  const running = cache.load("orders", async () => {
+    requests++;
+    return first.promise;
+  });
+  await Promise.resolve();
+  for (let i = 0; i < 12; i++) {
+    assert.equal(
+      cache.load("orders", async () => {
+        requests++;
+        return "passive";
+      }),
+      running,
+    );
+    assert.equal(
+      cache.load(
+        "orders",
+        async () => {
+          requests++;
+          return "update-" + i;
+        },
+        true,
+      ),
+      running,
+    );
+  }
+  assert.equal(requests, 1);
+  first.resolve("initial");
+  await running;
+  assert.equal(requests, 2);
+  assert.equal(cache.read("orders").data, "update-11");
+  assert.equal(cache.read("orders").loading, false);
+});
+
+test("a queued refresh recovers a failed read, and session clearing cancels queued private work", async () => {
+  const cache = new ClientLoadCache();
+  const first = deferred<string>();
+  const running = cache.load("orders", async () => {
+    await first.promise;
+    throw new Error("temporary");
+  });
+  await Promise.resolve();
+  cache.load("orders", async () => "fresh", true);
+  first.resolve("done");
+  await running;
+  assert.equal(cache.read("orders").data, "fresh");
+  assert.equal(cache.read("orders").error, "");
+  const other = deferred<string>();
+  let queued = false;
+  const privateRead = cache.load("private", () => other.promise);
+  await Promise.resolve();
+  cache.load(
+    "private",
+    async () => {
+      queued = true;
+      return "private";
+    },
+    true,
+  );
+  cache.clear();
+  other.resolve("old");
+  await privateRead;
+  assert.equal(queued, false);
+  assert.equal(cache.read("private").data, null);
 });
 
 test("session clearing aborts requests and prevents data from reappearing", async () => {

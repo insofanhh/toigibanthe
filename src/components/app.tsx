@@ -218,14 +218,19 @@ export function useLoad<T = any>(
   const missing = snapshot === pendingLoad;
   const stale = loadCache.isStale(key);
   const loading = !!path && (!enabledPath || snapshot.loading);
-  const reload = useCallback(() => {
-    if (key && requestPath)
-      void loadCache.load(
-        key,
-        (signal) => request<T>(requestPath, { signal }),
-        true,
-      );
-  }, [loadCache, key, requestPath]);
+  const startRefresh = useCallback(
+    (afterChange: boolean) => {
+      if (key && requestPath)
+        void loadCache.load(
+          key,
+          (signal) => request<T>(requestPath, { signal }),
+          afterChange,
+        );
+    },
+    [loadCache, key, requestPath],
+  );
+  const reload = useCallback(() => startRefresh(true), [startRefresh]);
+  const revalidate = useCallback(() => startRefresh(false), [startRefresh]);
   const previous = useRef<{ key: string | null; dependencies: string } | null>(
     null,
   );
@@ -250,15 +255,15 @@ export function useLoad<T = any>(
   }, [loadCache, key, requestPath, dependencyKey, missing, stale]);
   useEffect(() => {
     if (!path?.startsWith("catalog")) return;
-    const interval = setInterval(reload, 30000);
-    window.addEventListener("focus", reload);
+    const interval = setInterval(revalidate, 30000);
+    window.addEventListener("focus", revalidate);
     window.addEventListener("tgbd:catalog-changed", reload);
     return () => {
       clearInterval(interval);
-      window.removeEventListener("focus", reload);
+      window.removeEventListener("focus", revalidate);
       window.removeEventListener("tgbd:catalog-changed", reload);
     };
-  }, [path, reload]);
+  }, [path, reload, revalidate]);
   useEffect(() => {
     const catalog = data as Feed | null;
     if (!catalog?.meals || !catalog.meals.every((m) => m.cutoffAt)) return;
@@ -278,7 +283,7 @@ export function useLoad<T = any>(
     },
     [loadCache, key],
   );
-  return { data, error, loading, reload, setData };
+  return { data, error, loading, reload, revalidate, setData };
 }
 export function BackgroundRefreshNotice({
   loads,

@@ -3,6 +3,7 @@ import mysql, {
   type RowDataPacket,
   type ResultSetHeader,
 } from "mysql2/promise";
+import { isRetryableRead, retryRead } from "./db-read-retry";
 
 const globalDB = globalThis as unknown as { mysqlPool?: mysql.Pool };
 export function pool() {
@@ -24,6 +25,8 @@ export function pool() {
       connectionLimit: 5,
       maxIdle: 2,
       idleTimeout: 60000,
+      enableKeepAlive: true,
+      keepAliveInitialDelay: 10000,
       timezone: "Z",
       dateStrings: true,
       decimalNumbers: true,
@@ -38,7 +41,10 @@ export async function rows<T = Record<string, unknown>>(
   values: unknown[] = [],
   db: DB = pool(),
 ): Promise<T[]> {
-  const [result] = await db.query<RowDataPacket[]>(sql, values);
+  const [result] = await retryRead(
+    () => db.query<RowDataPacket[]>(sql, values),
+    db === globalDB.mysqlPool && isRetryableRead(sql),
+  );
   return result as T[];
 }
 export async function exec(

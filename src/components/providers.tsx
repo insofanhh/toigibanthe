@@ -10,12 +10,14 @@ import {
   useEffect,
   useState,
   useCallback,
+  useMemo,
   useRef,
   type ReactNode,
 } from "react";
 import type { Actor, Dish, Location } from "@/lib/domain";
 import { notificationInbox } from "@/lib/notification-domain";
 import { useRouter } from "next/navigation";
+import { RefreshTask } from "@/lib/refresh-task";
 import { ClientLoadCache } from "@/lib/client-load-cache";
 import { usePwaInstall } from "./pwa-install";
 import { trackEvent } from "@/lib/analytics-client";
@@ -118,6 +120,8 @@ export function Providers({ children }: { children: ReactNode }) {
   const authIdentity = useRef("");
   const authSequence = useRef(0);
   const notificationSequence = useRef(0);
+  const refreshNotificationCounts = useRef<(() => void) | null>(null);
+  const countsRevision = useRef(revision);
   const receivedNotifications = useRef(new Set<string>());
   const notificationReadQueue = useRef<Promise<void>>(Promise.resolve());
   const message = messages[0];
@@ -178,47 +182,61 @@ export function Providers({ children }: { children: ReactNode }) {
     },
     [refresh],
   );
-  const refreshAuth = useCallback(async () => {
-    const sequence = ++authSequence.current;
-    const previousIdentity = authIdentity.current;
-    try {
-      const data = await request("auth/me");
-      if (sequence !== authSequence.current) return;
-      const identity = data.user
-        ? `${data.user.id}:${data.user.role}`
-        : "guest";
-      if (authIdentity.current !== identity) {
-        loadCache.clear();
-        setUnread(0);
-        setInboxCounts({ customer: 0, chef: 0, admin: 0 });
-      }
-      authIdentity.current = identity;
-      setUser(data.user);
-      setChef(data.chef);
-      setAuthError("");
-      if (data.accountStatus === "deleted") {
-        setCart([]);
-        void clearDevicePush().catch(() => {});
-        void post("auth/logout", {}).catch(() => {});
-        toast(
-          "Tài khoản đã bị xóa. Vui lòng liên hệ hỗ trợ nếu cần tra cứu đơn hàng.",
-          { key: "account-deleted", duration: 8000 },
-        );
-        router.replace("/", { transitionTypes: ["page-back"] });
-      } else if (
-        !data.user &&
-        previousIdentity &&
-        previousIdentity !== "guest"
-      ) {
-        toast("Phiên đăng nhập đã kết thúc. Vui lòng đăng nhập lại.");
-      }
-    } catch (error) {
-      if (sequence === authSequence.current)
-        setAuthError((error as Error).message);
-    } finally {
-      if (sequence === authSequence.current) setAuthReady(true);
-    }
-  }, [loadCache, router, toast]);
+  const authTask = useMemo(
+    () =>
+      new RefreshTask(async () => {
+        const sequence = ++authSequence.current;
+        const previousIdentity = authIdentity.current;
+        try {
+          const data = await request("auth/me");
+          if (sequence !== authSequence.current) return;
+          const identity = data.user
+            ? `${data.user.id}:${data.user.role}`
+            : "guest";
+          if (authIdentity.current !== identity) {
+            loadCache.clear();
+            setUnread(0);
+            setInboxCounts({ customer: 0, chef: 0, admin: 0 });
+          }
+          authIdentity.current = identity;
+          setUser((previous) =>
+            JSON.stringify(previous) === JSON.stringify(data.user)
+              ? previous
+              : data.user,
+          );
+          setChef((previous) =>
+            JSON.stringify(previous) === JSON.stringify(data.chef)
+              ? previous
+              : data.chef,
+          );
+          setAuthError("");
+          if (data.accountStatus === "deleted") {
+            setCart([]);
+            void clearDevicePush().catch(() => {});
+            void post("auth/logout", {}).catch(() => {});
+            toast(
+              "Tài khoản đã bị xóa. Vui lòng liên hệ hỗ trợ nếu cần tra cứu đơn hàng.",
+              { key: "account-deleted", duration: 8000 },
+            );
+            router.replace("/", { transitionTypes: ["page-back"] });
+          } else if (
+            !data.user &&
+            previousIdentity &&
+            previousIdentity !== "guest"
+          ) {
+            toast("Phiên đăng nhập đã kết thúc. Vui lòng đăng nhập lại.");
+          }
+        } catch (error) {
+          if (sequence === authSequence.current)
+            setAuthError((error as Error).message);
+        } finally {
+          if (sequence === authSequence.current) setAuthReady(true);
+        }
+      }),
+    [loadCache, router, toast],
+  );
+  const refreshAuth = useCallback(() => authTask.run(true), [authTask]);
+  const refreshAuthBackground = useCallback(() => authTask.run(), [authTask]);
   const clearAuth = useCallback(async () => {
     authSequence.current++;
     authIdentity.current = "guest";
@@ -260,40 +278,62 @@ export function Providers({ children }: { children: ReactNode }) {
     if (ready) localStorage.setItem("tgbd-cart", JSON.stringify(cart));
   }, [cart, ready]);
   useEffect(() => {
-    if (!user) {
+    countsRevision.current = revision;
+    if (!user?.id) {
+      refreshNotificationCounts.current = null;
       setUnread(0);
       setInboxCounts({ customer: 0, chef: 0, admin: 0 });
       return;
     }
     const controller = new AbortController();
-    const update = () => {
-      if (document.visibilityState === "hidden") return;
+    const identity = authIdentity.current;
+    const task = new RefreshTask(async () => {
+      if (controller.signal.aborted || document.visibilityState === "hidden")
+        return;
       const sequence = ++notificationSequence.current;
-      request("notifications/counts", { signal: controller.signal })
-        .then((r) => {
-          if (
-            sequence !== notificationSequence.current ||
-            controller.signal.aborted
-          )
-            return;
-          setUnread(r.scopedCounts.customer.total);
-          setInboxCounts({
-            customer: r.scopedCounts.customer.total,
-            chef: r.scopedCounts.chef.total,
-            admin: r.scopedCounts.admin.total,
-          });
-        })
-        .catch(() => {});
+      try {
+        const result = await request("notifications/counts", {
+          signal: controller.signal,
+        });
+        if (
+          controller.signal.aborted ||
+          authIdentity.current !== identity ||
+          sequence !== notificationSequence.current
+        )
+          return;
+        setUnread(result.scopedCounts.customer.total);
+        setInboxCounts({
+          customer: result.scopedCounts.customer.total,
+          chef: result.scopedCounts.chef.total,
+          admin: result.scopedCounts.admin.total,
+        });
+      } catch {
+        /* Keep the last known counts; focus/polling will refresh again. */
+      }
+    });
+    const update = () => {
+      void task.run();
+    };
+    refreshNotificationCounts.current = () => {
+      void task.run(true);
     };
     update();
     const interval = setInterval(update, 30000);
     window.addEventListener("focus", update);
+    document.addEventListener("visibilitychange", update);
     return () => {
+      refreshNotificationCounts.current = null;
       controller.abort();
       clearInterval(interval);
       window.removeEventListener("focus", update);
+      document.removeEventListener("visibilitychange", update);
     };
-  }, [user, revision]);
+  }, [user?.id, user?.role]);
+  useEffect(() => {
+    if (countsRevision.current === revision) return;
+    countsRevision.current = revision;
+    refreshNotificationCounts.current?.();
+  }, [revision]);
   useEffect(() => {
     if (!user) return;
     let stopped = false,
@@ -435,7 +475,7 @@ export function Providers({ children }: { children: ReactNode }) {
     void connect();
     const focus = () => {
       refresh();
-      void refreshAuth();
+      void refreshAuthBackground();
     };
     window.addEventListener("focus", focus);
     return () => {
@@ -445,11 +485,18 @@ export function Providers({ children }: { children: ReactNode }) {
       if (refreshTimer) clearTimeout(refreshTimer);
       window.removeEventListener("focus", focus);
     };
-  }, [user?.id, user?.role, refresh, refreshAuth, toast]);
+  }, [
+    user?.id,
+    user?.role,
+    refresh,
+    refreshAuth,
+    refreshAuthBackground,
+    toast,
+  ]);
   useEffect(() => {
     if (!user?.id) return;
     const check = () => {
-      if (document.visibilityState === "visible") void refreshAuth();
+      if (document.visibilityState === "visible") void refreshAuthBackground();
     };
     // Detect revocation when WebSocket is unavailable or the app returns from background.
     const timer = setInterval(check, 30000);
@@ -458,7 +505,7 @@ export function Providers({ children }: { children: ReactNode }) {
       clearInterval(timer);
       document.removeEventListener("visibilitychange", check);
     };
-  }, [user?.id, refreshAuth]);
+  }, [user?.id, refreshAuthBackground]);
   const setLocation = useCallback(
     (value: Location) => {
       setLocationState(value);
