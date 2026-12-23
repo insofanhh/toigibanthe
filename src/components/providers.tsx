@@ -367,6 +367,8 @@ export function Providers({ children }: { children: ReactNode }) {
           attempt = 0;
           scheduleRefresh();
           if (user.role === "admin") {
+            window.__tgbdAdminSocketConnected = true;
+            window.dispatchEvent(new CustomEvent("tgbd:admin-activity"));
             window.dispatchEvent(new CustomEvent("tgbd:admin-registrations"));
             window.dispatchEvent(
               new CustomEvent("tgbd:admin-chef-applications"),
@@ -376,6 +378,14 @@ export function Providers({ children }: { children: ReactNode }) {
         ws.onmessage = (e) => {
           try {
             const data = JSON.parse(e.data);
+            if (data.type === "admin-activity" && user.role === "admin") {
+              window.dispatchEvent(
+                new CustomEvent("tgbd:admin-activity", {
+                  detail: { kind: data.kind, changed: data.changed },
+                }),
+              );
+              return;
+            }
             if (data.type === "catalog-changed")
               window.dispatchEvent(new CustomEvent("tgbd:catalog-changed"));
             if (data.type === "account-access-changed") {
@@ -415,6 +425,16 @@ export function Providers({ children }: { children: ReactNode }) {
                 receivedNotifications.current.delete(
                   receivedNotifications.current.values().next().value!,
                 );
+              if (
+                user.role === "admin" &&
+                window.location.pathname === "/admin" &&
+                data.scope === "admin" &&
+                data.href?.startsWith("/admin?tab=payments")
+              ) {
+                window.dispatchEvent(new CustomEvent("tgbd:admin-activity"));
+                scheduleRefresh();
+                return;
+              }
               if (
                 user.role === "admin" &&
                 data.adminAlert?.type === "chef-application"
@@ -466,6 +486,10 @@ export function Providers({ children }: { children: ReactNode }) {
           } catch {}
         };
         ws.onclose = (event) => {
+          if (user.role === "admin") {
+            window.__tgbdAdminSocketConnected = false;
+            window.dispatchEvent(new CustomEvent("tgbd:admin-activity"));
+          }
           if (!stopped && event.code === 1008) {
             void refreshAuth();
             return;
@@ -486,6 +510,7 @@ export function Providers({ children }: { children: ReactNode }) {
     window.addEventListener("focus", focus);
     return () => {
       stopped = true;
+      window.__tgbdAdminSocketConnected = false;
       ws?.close();
       if (retry) clearTimeout(retry);
       if (refreshTimer) clearTimeout(refreshTimer);

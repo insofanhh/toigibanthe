@@ -1,3 +1,4 @@
+import { activityChanged, closeActivity } from "./admin-activity-alerts";
 import { REFUND_CASE_JOIN, REFUND_CASE_FIELDS } from "./refund-case-schema";
 import { refundTrackingEnabled } from "./refund-feature";
 import {
@@ -140,6 +141,7 @@ export async function submitPaymentRequest(
       db,
     );
     await startFollowup(db, requestId, o.chef_id, false);
+    await activityChanged(db, "payments", requestId, "CREATED");
     await notify(
       db,
       o.chef_user_id,
@@ -397,6 +399,8 @@ export async function reviewPaymentException(
       ...b,
       status,
     });
+    if (["RESOLVED", "REFUNDED"].includes(status))
+      await closeActivity(db, requestId);
   });
   return { ok: true };
 }

@@ -447,7 +447,94 @@ try {
       eventType: "REFUND_REQUEST",
     }),
   );
+  const phone = (legacy: boolean) =>
+    transaction((db) =>
+      notify(
+        db,
+        a,
+        legacy ? "order" : "system",
+        "Bổ sung số liên hệ bếp",
+        "Cập nhật số điện thoại",
+        "/me/settings",
+        {
+          scope: "chef",
+          orderId: ownOrder,
+          eventType: legacy ? "REFUND_WARNING" : "CHEF_PHONE_REMINDER",
+        },
+      ),
+    );
+  const beforePhone = await notificationCounts(a);
+  const oldPhone = await phone(true);
+  const newPhone = await phone(false);
+  const warning = await transaction((db) =>
+    notify(
+      db,
+      a,
+      "order",
+      "Cảnh báo xử lý hoàn tiền",
+      "Refund",
+      "/orders/" + ownOrder,
+      {
+        scope: "chef",
+        eventType: "REFUND_WARNING",
+      },
+    ),
+  );
+  const system = await notificationList(
+    a,
+    "chef",
+    "system",
+    undefined,
+    oldPhone,
+  );
+  check(
+    [oldPhone, newPhone].every((id) =>
+      system.notifications.some(
+        (n) =>
+          n.id === id &&
+          n.group === "system" &&
+          n.category === "system" &&
+          n.event_type === "CHEF_PHONE_REMINDER" &&
+          n.href === "/me/settings" &&
+          !n.is_read,
+      ),
+    ) &&
+      system.opened?.group === "system" &&
+      system.opened.id === oldPhone,
+    "Both existing and new phone reminders open in chef system",
+  );
+  check(
+    system.unreadCounts.system === beforePhone.chef.system + 2 &&
+      system.unreadCounts.order === beforePhone.chef.order &&
+      system.unreadCounts.reconciliation ===
+        beforePhone.chef.reconciliation + 1 &&
+      (await notificationCounts(a)).customer.total ===
+        beforePhone.customer.total,
+    "Phone reminders only increment chef system, real refund warning increments reconciliation",
+  );
+  const reconciliation = await notificationList(a, "chef", "reconciliation");
+  check(
+    reconciliation.notifications.some((n) => n.id === warning) &&
+      !reconciliation.notifications.some((n) =>
+        [oldPhone, newPhone].includes(n.id),
+      ),
+    "Only genuine warnings stay in reconciliation",
+  );
   const queued = await rows<any>("SELECT notification_id FROM push_deliveries");
+  check(
+    !queued.some((n) => [oldPhone, newPhone].includes(n.notification_id)) &&
+      queued.some((n) => n.notification_id === warning),
+    "Muted chef system blocks phone push without muting refund warnings",
+  );
+  const afterSystem = await readAllNotifications(a, "chef", "system");
+  check(
+    afterSystem.scopedCounts.chef.system === 0 &&
+      afterSystem.scopedCounts.chef.reconciliation ===
+        system.unreadCounts.reconciliation &&
+      (await notificationList(a, "chef", "system", undefined, oldPhone)).opened
+        ?.is_read === 1,
+    "Reading system clears old phone reminders and preserves unread refunds",
+  );
   check(
     !queued.some(
       (n) => n.notification_id === muted || n.notification_id === mutedPaid,
@@ -495,6 +582,7 @@ try {
       scope: "shared",
     }),
   );
+  const enabledPhone = await phone(false);
   check(
     (
       await rows<any>(
@@ -512,6 +600,16 @@ try {
     },
   });
   const chefPayload = payloads.find((p) => p.id === pushedRefund);
+  check(
+    payloads.some(
+      (p) =>
+        p.id === enabledPhone &&
+        p.scope === "chef" &&
+        p.eventType === "CHEF_PHONE_REMINDER" &&
+        p.href === "/me/settings",
+    ),
+    "Enabled chef system delivers phone push to personal settings",
+  );
   check(
     chefPayload?.scope === "chef" &&
       chefPayload.eventType === "REFUND_REQUEST" &&

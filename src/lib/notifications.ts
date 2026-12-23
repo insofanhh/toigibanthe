@@ -43,6 +43,12 @@ export async function authorizeInbox(
 }
 const scopeWhere = (scope?: InboxScope) =>
   scope ? ` AND ${notificationScopeSQL} IN (?, 'shared')` : "";
+const inboxGroupSQL = (scope: InboxScope) =>
+  scope === "chef"
+    ? `CASE WHEN ${notificationEventSQL}='CHEF_PHONE_REMINDER' THEN 'system'
+       WHEN ${notificationEventSQL} LIKE 'REFUND%' OR ${notificationEventSQL}='PAYMENT_REVIEW' THEN 'reconciliation'
+       WHEN n.category='order' THEN 'order' ELSE 'system' END`
+    : "CASE WHEN n.category='order' THEN 'order' WHEN n.category='promotion' THEN 'promotion' ELSE 'news' END";
 export async function unreadNotificationCounts(
   userId: string,
   scope?: InboxScope,
@@ -50,14 +56,13 @@ export async function unreadNotificationCounts(
   await ensureNotificationSchema();
   const counts = emptyInboxCounts();
   for (const row of await rows<{
-    category: string;
-    event_type: string;
+    inbox_group: Exclude<keyof typeof counts, "total">;
     count: number;
   }>(
-    `SELECT n.category,${notificationEventSQL} event_type,COUNT(*) count FROM ${notificationSource} WHERE n.user_id=? AND n.is_read=FALSE${scopeWhere(scope)} GROUP BY n.category,${notificationEventSQL}`,
+    `SELECT ${inboxGroupSQL(scope || "customer")} inbox_group,COUNT(*) count FROM ${notificationSource} WHERE n.user_id=? AND n.is_read=FALSE${scopeWhere(scope)} GROUP BY inbox_group`,
     [userId, ...(scope ? [scope] : [])],
   )) {
-    counts[notificationGroup(row, scope || "customer")] += Number(row.count);
+    counts[row.inbox_group] += Number(row.count);
     counts.total += Number(row.count);
   }
   return counts;
@@ -92,12 +97,8 @@ export async function notificationList(
     boundary = " AND (n.created_at < ? OR (n.created_at=? AND n.id<?))";
     values.push(anchor.created_at, anchor.created_at, anchor.id);
   }
-  const groupSQL =
-    scope === "chef"
-      ? `CASE WHEN ${notificationEventSQL} LIKE 'REFUND%' OR ${notificationEventSQL}='PAYMENT_REVIEW' THEN 'reconciliation' WHEN n.category='order' THEN 'order' ELSE 'system' END`
-      : "CASE WHEN n.category='order' THEN 'order' WHEN n.category='promotion' THEN 'promotion' ELSE 'news' END";
   if (tab) {
-    boundary += ` AND (${groupSQL})=?`;
+    boundary += ` AND (${inboxGroupSQL(scope)})=?`;
     values.push(tab);
   }
   const list = await rows<any>(
@@ -109,11 +110,23 @@ export async function notificationList(
   const opened = open
     ? (await rows<any>(selected + " AND n.id=?", [userId, scope, open]))[0]
     : null;
-  const decorate = (n: any) => ({
-    ...n,
-    href: notificationDestination(n),
-    group: notificationGroup(n, scope),
-  });
+  const decorate = (row: any) => {
+    const n =
+      row.event_type === "CHEF_PHONE_REMINDER"
+        ? {
+            ...row,
+            category: "system",
+            image_url: null,
+            order_recipient: null,
+            order_code: null,
+          }
+        : row;
+    return {
+      ...n,
+      href: notificationDestination(n),
+      group: notificationGroup(n, scope),
+    };
+  };
   return {
     notifications: list.map(decorate),
     opened: opened ? decorate(opened) : null,
@@ -171,13 +184,9 @@ export async function readAllNotifications(
   tab?: string,
 ) {
   await ensureNotificationSchema();
-  const groupSQL =
-    scope === "chef"
-      ? `CASE WHEN ${notificationEventSQL} LIKE 'REFUND%' OR ${notificationEventSQL}='PAYMENT_REVIEW' THEN 'reconciliation' WHEN n.category='order' THEN 'order' ELSE 'system' END`
-      : "CASE WHEN n.category='order' THEN 'order' WHEN n.category='promotion' THEN 'promotion' ELSE 'news' END";
   await transaction(async (db) => {
     const changed = await exec(
-      `UPDATE ${notificationSource} SET n.is_read=TRUE WHERE n.user_id=? AND n.is_read=FALSE${scopeWhere(scope)}${tab ? ` AND (${groupSQL})=?` : ""}`,
+      `UPDATE ${notificationSource} SET n.is_read=TRUE WHERE n.user_id=? AND n.is_read=FALSE${scopeWhere(scope)}${tab ? ` AND (${inboxGroupSQL(scope)})=?` : ""}`,
       [userId, scope, ...(tab ? [tab] : [])],
       db,
     );

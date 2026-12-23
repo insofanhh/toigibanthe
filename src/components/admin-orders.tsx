@@ -1,4 +1,5 @@
 "use client";
+import { AdminActivityViewed } from "./admin-activity-alerts";
 import { ToppingDetails } from "./topping-choice";
 import { AppDateInput } from "./app-date-input";
 import { DeliveryFeeBreakdown } from "./delivery-fee-breakdown";
@@ -376,6 +377,12 @@ function OrderDetail({
   useEffect(() => setMap(false), [id, panel]);
   return (
     <div className="orders-detail">
+      <AdminActivityViewed
+        snapshot={d?.adminActivity}
+        error={report.error}
+        loading={report.loading}
+        reload={report.reload}
+      />
       <div className="analytics-block-heading">
         <Button secondary onClick={close}>
           <ChevronLeft size={16} />
@@ -1141,6 +1148,14 @@ export function AdminOrders({
             </button>
           </Notice>
         ) : null,
+      )}
+      {!selected && view !== "performance" && (
+        <AdminActivityViewed
+          snapshot={listing.data?.adminActivity}
+          error={listing.error}
+          loading={listing.loading}
+          reload={listing.reload}
+        />
       )}
       {selected ? (
         <OrderDetail

@@ -227,3 +227,11 @@ Khách theo dõi yêu cầu tại `/me/refunds`, xác nhận nhận đủ tiền
 Migration `database/023_refund_receipts.sql` bổ sung ba bảng, không đánh dấu khách cũ đã nhận tiền. Áp dụng schema trước khi phát hành. Các kiểm tra tranh chấp nằm ở máy chủ và vẫn có hiệu lực khi tạm ẩn tính năng bằng `REFUND_TRACKING_ENABLED=false`. Giá trị mặc định là bật. Không thay đổi các hạn chế hoàn tiền đang có bằng biến này.
 
 Chạy `npm run test:refunds` trên MySQL thử nghiệm ở localhost với tài khoản có quyền tạo và xóa database thử. Bộ kiểm thử tự tạo database tên ngẫu nhiên rồi xóa sau khi xong. Có thể đặt `TEST_MYSQL_PORT` để dùng cổng thử riêng. Chạy `npm run test:refunds:browser` khi có web và worker realtime cùng trỏ tới database thử, đặt `TEST_BASE_URL` và `PLAYWRIGHT_MODULE` theo môi trường. Bộ kiểm thử trình duyệt chỉ chấp nhận địa chỉ localhost, tạo tài khoản và giao dịch giả lập rồi dọn dữ liệu của chính nó. Không chạy các bài này trên production.
+
+### Badge mới của admin
+
+Migration `024_admin_activity_alerts.sql` bổ sung hai bảng theo dõi sự kiện và trạng thái đã xem cho từng admin. Áp dụng trước khi phát hành web và worker realtime. Các đơn và hồ sơ lịch sử không được tự đánh dấu là mới. Giá trị `ADMIN_ACTIVITY_ALERTS_ENABLED=false` tạm dừng ghi và hiển thị hai badge Đơn hàng, Đối soát. Mặc định tính năng được bật.
+
+Mở danh sách hoặc hồ sơ sẽ tự ghi nhận các phiên bản đã tải thành công. Với bộ lọc, khoảng ngày hoặc trang phân trang, chỉ các mục hiển thị được ghi nhận. Badge còn lại tiếp tục nhắc admin xem các phạm vi khác. Ghi nhận đã xem không thay đổi trạng thái nghiệp vụ, việc duyệt hồ sơ hoặc thông báo của khách và bếp.
+
+`npm test` kiểm tra quy tắc hiển thị, lọc và cập nhật đồng thời. `npm run test:admin-activity` dùng MySQL localhost có quyền tạo database thử, tự tạo và xóa database riêng. `npm run test:admin-activity:browser` cần web và worker realtime trỏ cùng database thử. Đặt `TEST_BASE_URL`, `TEST_MYSQL_PORT`, `PLAYWRIGHT_MODULE` nếu cần. Trình duyệt mặc định là Edge, có thể chọn bằng `BROWSER_CHANNEL` hoặc `TEST_BROWSER_PATH`. Không chạy kiểm thử trình duyệt trên database đang sử dụng.

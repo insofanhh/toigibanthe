@@ -1,3 +1,4 @@
+import { activityChanged, closeActivity } from "./admin-activity-alerts";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { rows, exec, transaction, sqlDate, type DB } from "./db";
@@ -157,6 +158,13 @@ export async function recordCaseEvent(
     db,
   );
   await analyticsLive(db, id);
+  if (["SUBMIT", "RECEIPT", "DISPUTE"].includes(action))
+    await activityChanged(
+      db,
+      "payments",
+      id,
+      "case:" + action + ":" + user.id + ":" + key,
+    );
   const [owner] = await rows<{ user_id: string }>(
     "SELECT o.user_id FROM payment_request_details d JOIN orders o ON o.id=d.order_id WHERE d.exception_id=?",
     [id],
@@ -399,24 +407,27 @@ export async function refundAdminAction(user: Actor, id: string, raw: unknown) {
         [sqlDate(), id],
         db,
       );
-      const title =
-        b.action === "PHONE_REMINDER"
-          ? "Bổ sung số liên hệ bếp"
-          : "Cảnh báo xử lý hoàn tiền";
-      const body =
-        b.action === "PHONE_REMINDER"
-          ? "Cập nhật số điện thoại trong cài đặt cá nhân để Admin liên hệ."
-          : v.receipt_response === "FULL"
-            ? `Đơn #${o.code}: khách đã nhận đủ tiền. Hãy bổ sung chứng từ, không chuyển thêm.`
-            : `Đơn #${o.code}: ${b.note} ${v.due_at ? "Hạn hiện tại " + parseUTC(v.due_at).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" }) : ""}`;
+      const phoneReminder = b.action === "PHONE_REMINDER";
+      const title = phoneReminder
+        ? "Bổ sung số liên hệ bếp"
+        : "Cảnh báo xử lý hoàn tiền";
+      const body = phoneReminder
+        ? "Cập nhật số điện thoại trong cài đặt cá nhân để Admin liên hệ."
+        : v.receipt_response === "FULL"
+          ? `Đơn #${o.code}: khách đã nhận đủ tiền. Hãy bổ sung chứng từ, không chuyển thêm.`
+          : `Đơn #${o.code}: ${b.note} ${v.due_at ? "Hạn hiện tại " + parseUTC(v.due_at).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" }) : ""}`;
       await notify(
         db,
         o.chef_user_id,
-        "order",
+        phoneReminder ? "system" : "order",
         title,
         body,
-        b.action === "PHONE_REMINDER" ? "/me/settings" : "/orders/" + o.id,
-        { scope: "chef", eventType: "REFUND_WARNING", orderId: o.id },
+        phoneReminder ? "/me/settings" : "/orders/" + o.id,
+        {
+          scope: "chef",
+          eventType: phoneReminder ? "CHEF_PHONE_REMINDER" : "REFUND_WARNING",
+          orderId: o.id,
+        },
       );
     } else {
       if (!v.disputed || !b.decision)
@@ -458,6 +469,8 @@ export async function refundAdminAction(user: Actor, id: string, raw: unknown) {
           );
         }
       }
+      if (b.decision !== "INVESTIGATE" && closed(v.status))
+        await closeActivity(db, id);
       await notify(
         db,
         o.user_id,
@@ -622,7 +635,18 @@ export async function processRefundContactReminders() {
         [sqlDate(), c.exception_id],
         db,
       );
-      if (changed.affectedRows)
+      if (changed.affectedRows) {
+        const [reminder] = await rows<{ next_contact_at: string }>(
+          "SELECT next_contact_at FROM refund_case_reviews WHERE exception_id=?",
+          [c.exception_id],
+          db,
+        );
+        await activityChanged(
+          db,
+          "payments",
+          c.exception_id,
+          "contact-due:" + reminder.next_contact_at,
+        );
         await notifyOrderAdmins(
           db,
           c.order_id,
@@ -631,6 +655,7 @@ export async function processRefundContactReminders() {
           "Một hồ sơ hoàn tiền đã đến giờ hẹn. Kiểm tra trước khi liên hệ.",
           "/admin?tab=payments&request=" + c.exception_id,
         );
+      }
     });
   return list.length;
 }

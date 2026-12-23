@@ -1,3 +1,4 @@
+import { activityChanged, ensureActivitySchema } from "./admin-activity-alerts";
 import { lineProblem, menuQuantities, type OrderLineInput } from "./toppings";
 import {
   menuToppings,
@@ -258,6 +259,7 @@ export async function expirePendingOrder(db: DB, o: OrderRecord | undefined) {
   return true;
 }
 export async function createOrder(user: Actor, input: Checkout) {
+  await ensureActivitySchema();
   await ensureDeliveryPricingSchema();
   let track = true;
   await ensureAnalyticsSchema().catch(() => {
@@ -325,7 +327,7 @@ export async function createOrder(user: Actor, input: Checkout) {
         db,
       );
       const c = chefs[0];
-      await assertTakingOrders(chef.id,db);
+      await assertTakingOrders(chef.id, db);
       if (c.status !== "approved" || !c.owner_active)
         throw new AppError("Bếp hiện không nhận đơn.");
       if (
@@ -609,6 +611,7 @@ export async function createOrder(user: Actor, input: Checkout) {
         );
       }
       await event(db, { id }, user.id, "PLACED");
+      await activityChanged(db, "orders", id, "PLACED");
       if (track) {
         const sale = selected.filter((x) => x.price < Number(x.m.price));
         await exec(

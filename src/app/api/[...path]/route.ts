@@ -1,3 +1,8 @@
+import {
+  activityAlerts,
+  seeActivity,
+  withActivitySnapshot,
+} from "@/lib/admin-activity-alerts";
 import { setAdminChefStatus } from "@/lib/admin-chef-status";
 import {
   customerRefunds,
@@ -968,6 +973,10 @@ async function dispatch(req: Request) {
   }
   if (section === "admin") {
     const user = await requireRole("admin");
+    if (action === "activity-alerts") {
+      if (method === "GET") return activityAlerts(user, url.searchParams);
+      if (method === "POST") return seeActivity(user, await req.json());
+    }
     if (action === "preorders") {
       if (id === "overview" && method === "GET") return adminPreorderOverview();
       if (method === "GET") return preorderSettings();
@@ -996,7 +1005,19 @@ async function dispatch(req: Request) {
     }
     if (action === "order-analytics" && method === "GET") {
       if (id === "detail")
-        return adminOrderDetail(path[3] || "", url.searchParams);
+        return withActivitySnapshot(
+          user,
+          "orders",
+          () => adminOrderDetail(path[3] || "", url.searchParams),
+          (v) => (v.order ? [v.order.id] : []),
+        );
+      if (id === "list")
+        return withActivitySnapshot(
+          user,
+          "orders",
+          () => adminOrderAnalytics("list", url.searchParams),
+          (v) => v.orders.map((o: { id: string }) => o.id),
+        );
       return adminOrderAnalytics(id || "summary", url.searchParams);
     }
     if (action === "order-analytics" && id === "settings" && method === "POST")
@@ -1057,7 +1078,10 @@ async function dispatch(req: Request) {
         {},
         path[3],
       );
-    if (!action && method === "GET") return adminOverview();
+    if (!action && method === "GET")
+      return withActivitySnapshot(user, "payments", adminOverview, (v) =>
+        v.exceptions.map((e: any) => e.id),
+      );
     if (action === "orders" && method === "GET")
       return {
         orders: await listOrders(

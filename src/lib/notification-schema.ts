@@ -35,7 +35,12 @@ export const notificationScopeSQL = `COALESCE(nc.scope,CASE
  WHEN no.user_id=n.user_id THEN 'customer'
  WHEN nch.user_id=n.user_id OR n.href LIKE '/chef%' THEN 'chef'
  ELSE 'shared' END)`;
-export const notificationEventSQL = `COALESCE(nc.event_type,CASE
+// Early phone reminders shared the refund event. Classify them on read so
+// their original IDs, timestamps and read states are preserved.
+export const notificationEventSQL = `CASE
+ WHEN nc.scope='chef' AND nc.event_type='REFUND_WARNING' AND n.href='/me/settings'
+   AND n.title='Bổ sung số liên hệ bếp' THEN 'CHEF_PHONE_REMINDER'
+ WHEN nc.event_type IS NOT NULL THEN nc.event_type
  WHEN n.title LIKE '%hoàn tiền%' OR n.title LIKE '%bằng chứng%' OR n.title LIKE '%yêu cầu%đã xử lý%' THEN 'REFUND_UPDATE'
  WHEN n.title LIKE '%đối soát%' THEN 'PAYMENT_REVIEW'
- ELSE 'LEGACY' END)`;
+ ELSE 'LEGACY' END`;

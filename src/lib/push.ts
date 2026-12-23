@@ -506,6 +506,7 @@ async function drain({
 }
 
 function chefPreference(n: { event_type?: string; category?: string }) {
+  if (n.event_type === "CHEF_PHONE_REMINDER") return "chef_system";
   return n.event_type?.startsWith("REFUND") || n.event_type === "PAYMENT_REVIEW"
     ? "chef_refunds"
     : n.event_type === "ORDER_PAID" || n.event_type?.startsWith("PAYMENT")

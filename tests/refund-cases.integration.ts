@@ -24,6 +24,7 @@ import { setAdminChefStatus } from "../src/lib/admin-chef-status";
 import { applyChef } from "../src/lib/manage";
 import { contactPhone, contactPhoneSchema } from "../src/lib/contact-phone";
 import { chefSchema } from "../src/lib/validation";
+import { notificationList } from "../src/lib/notifications";
 
 const original = new URL(process.env.DATABASE_URL!);
 assert.equal(original.hostname, "127.0.0.1");
@@ -834,6 +835,23 @@ try {
   delete process.env.REFUND_TRACKING_ENABLED;
   assert.equal((await value(disabled.id)).disputed, 1);
   pass("HT-51 feature rollback preserves data and backend dispute safeguards");
+  const phoneCase = await makeCase();
+  const reminder = await action(phoneCase.id, { action: "PHONE_REMINDER" });
+  await refundAdminAction(admin, phoneCase.id, reminder);
+  await refundAdminAction(admin, phoneCase.id, reminder);
+  const system = await notificationList(chef.id, "chef", "system");
+  const reminders = system.notifications.filter(
+    (n) => n.order_id === phoneCase.orderId,
+  );
+  assert.equal(reminders.length, 1);
+  assert.equal(reminders[0].event_type, "CHEF_PHONE_REMINDER");
+  assert.equal(reminders[0].category, "system");
+  assert.equal(reminders[0].href, "/me/settings");
+  assert.equal(reminders[0].is_read, 0);
+  assert.ok(!reminders[0].body.includes(reminder.note));
+  pass(
+    "Admin phone reminder appears once in chef system inbox without private notes",
+  );
   console.log("PASS refund cases integration", count, "groups");
 } finally {
   if (created) {

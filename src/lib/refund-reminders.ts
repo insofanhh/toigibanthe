@@ -1,3 +1,4 @@
+import { activityChanged } from "./admin-activity-alerts";
 import { rows, exec, transaction, sqlDate, type DB } from "./db";
 import { ensurePaymentRequestSchema } from "./payment-request-store";
 import { ensureNotificationSchema } from "./notification-schema";
@@ -50,6 +51,7 @@ export async function requestRefundHelp(user: Actor, orderId: string) {
       [sqlDate(), r.exception_id],
       db,
     );
+    await activityChanged(db, "payments", r.exception_id, "HELP");
     await notifyOrderAdmins(
       db,
       r.id,
@@ -94,6 +96,17 @@ async function sendReminder(db: DB, orderId: string, now: Date) {
     "UPDATE refund_followups SET escalated_at=?,remind_at=NULL WHERE exception_id=?",
     [sqlDate(now), r.exception_id],
     db,
+  );
+  const [deadline] = await rows<{ due_at: string }>(
+    "SELECT due_at FROM refund_followups WHERE exception_id=?",
+    [r.exception_id],
+    db,
+  );
+  await activityChanged(
+    db,
+    "payments",
+    r.exception_id,
+    "overdue:" + r.status + ":" + deadline.due_at,
   );
   if (chef) {
     await notify(

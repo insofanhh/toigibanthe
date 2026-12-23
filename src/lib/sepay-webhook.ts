@@ -1,3 +1,4 @@
+import { activityChanged } from "./admin-activity-alerts";
 import { timingSafeEqual, randomUUID } from "node:crypto";
 import {
   createCancellationRefundRequest,
@@ -217,10 +218,11 @@ export async function receiveSePay(chefId: string, request: Request) {
       return result("INVALID_DATE");
     await expirePendingOrder(db, order);
     async function exception(kind: string, note: string) {
+      const exceptionId = randomUUID();
       await exec(
         "INSERT INTO payment_exceptions (id,order_id,actor_id,kind,amount,note,created_at) VALUES (?,?,?,?,?,?,?)",
         [
-          randomUUID(),
+          exceptionId,
           order!.id,
           order!.chef_user_id,
           kind,
@@ -230,6 +232,7 @@ export async function receiveSePay(chefId: string, request: Request) {
         ],
         db,
       );
+      await activityChanged(db, "payments", exceptionId, "sepay:" + b.id);
       await notify(
         db,
         order!.chef_user_id,

@@ -1,3 +1,4 @@
+import { activityChanged, ensureActivitySchema } from "./admin-activity-alerts";
 import { ensureRefundCaseSchema } from "./refund-case-schema";
 import { ensureRefundSchema, startFollowup } from "./refund-store";
 import { randomUUID } from "node:crypto";
@@ -8,6 +9,7 @@ import { notify } from "./notifications";
 let ready: Promise<void> | null = null;
 let backfilled: Promise<void> | null = null;
 export async function ensurePaymentRequestSchema(includeBackfill = true) {
+  await ensureActivitySchema();
   if (!ready)
     ready = (async () => {
       await exec(`CREATE TABLE IF NOT EXISTS payment_request_details (
@@ -139,6 +141,12 @@ export async function createCancellationRefundRequest(
     ["PAID_AUTO", "PAID_MANUAL"].includes(order.payment_status),
   );
   await startFollowup(db, id, order.chef_id, verified);
+  await activityChanged(
+    db,
+    "payments",
+    id,
+    "cancel:" + order.id + ":" + amount,
+  );
   await notify(
     db,
     order.chef_user_id,

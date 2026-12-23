@@ -1,4 +1,11 @@
 "use client";
+import {
+  AdminActivityProvider,
+  AdminActivityViewed,
+  AdminBadge,
+  useAdminActivity,
+} from "./admin-activity-alerts";
+import { matchingActivity } from "@/lib/admin-activity-domain";
 import { DeleteProductConfirm } from "./delete-product-confirm";
 import { BrandLoading } from "./brand-loading";
 import { Trash2 } from "lucide-react";
@@ -992,7 +999,12 @@ export function AdminDashboard() {
     params = useSearchParams(),
     adminRouter = useRouter(),
     [tab, setTab] = useState(params.get("tab") || "overview"),
-    { data, error, reload } = useLoad(
+    {
+      data,
+      error,
+      reload,
+      loading: adminLoading,
+    } = useLoad(
       user?.role === "admin" &&
         !["overview", "users", "chefs", "products", "orders"].includes(tab)
         ? "admin"
@@ -1005,6 +1017,7 @@ export function AdminDashboard() {
   const [collapsed, setCollapsed] = useState(false);
   const registrations = useRegistrationAlerts(tab === "users");
   const applications = useChefApplicationAlerts(tab === "chefs");
+  const activity = useAdminActivity(tab);
   const notice = params.get("notice");
   useEffect(() => {
     if (user?.role !== "admin" || !notice) return;
@@ -1024,6 +1037,7 @@ export function AdminDashboard() {
     if (next === "users" && tab === "users")
       void registrations.showNotice(true);
     if (next === "chefs" && tab === "chefs") void applications.showNotice(true);
+    if (next === "payments") setRefundFilter("all");
     const p = new URLSearchParams(params.toString());
     p.set("tab", next);
     if (next !== "products") p.delete("product");
@@ -1070,6 +1084,20 @@ export function AdminDashboard() {
       toast((e as Error).message);
     }
   }
+  const visibleExceptions = (data?.exceptions || []).filter(
+    (e: any) =>
+      (!chefFilter || e.chef_id === chefFilter) &&
+      (refundFilter === "all" ||
+        (refundFilter === "attention" &&
+          (e.disputed || e.overdue || e.help_at)) ||
+        (refundFilter === "late" && e.overdue) ||
+        (refundFilter === "review" && e.status === "REVIEW") ||
+        (refundFilter === "confirmed" && e.receipt_response === "FULL") ||
+        (refundFilter === "paused" &&
+          (e.held || e.chef_status === "suspended"))) &&
+      (!params.get("order") || e.order_id === params.get("order")) &&
+      (!params.get("request") || e.id === params.get("request")),
+  );
   const items: [string, string, typeof ChefHat][] = [
     ["overview", "Tổng quan", BarChart3],
     ["users", "Users", Users],
@@ -1084,375 +1112,519 @@ export function AdminDashboard() {
     ["payments", "Đối soát", Wallet],
   ];
   return (
-    <div className="admin-layout" data-collapsed={collapsed}>
-      <div className="admin-mobile-heading">
-        <PageTitle title="Quản trị" subtitle="Vận hành hệ thống" />
-      </div>
-      <aside className="admin-sidebar">
-        <div className="admin-sidebar-header">
-          <div className="admin-sidebar-brand">
-            <ShieldCheck size={23} />
-            <span>Quản trị</span>
-          </div>
-          <button
-            type="button"
-            className="icon-button admin-sidebar-toggle"
-            aria-label={
-              collapsed ? "Mở rộng menu quản trị" : "Thu gọn menu quản trị"
-            }
-            title={collapsed ? "Mở rộng menu" : "Thu gọn menu"}
-            aria-expanded={!collapsed}
-            aria-controls="admin-navigation"
-            onClick={toggleSidebar}
-          >
-            {collapsed ? (
-              <PanelLeftOpen size={20} />
-            ) : (
-              <PanelLeftClose size={20} />
-            )}
-          </button>
+    <AdminActivityProvider value={activity}>
+      <div className="admin-layout" data-collapsed={collapsed}>
+        <div className="admin-mobile-heading">
+          <PageTitle title="Quản trị" subtitle="Vận hành hệ thống" />
         </div>
-        <nav
-          id="admin-navigation"
-          className="admin-navigation"
-          aria-label="Các mục quản trị"
-        >
-          {items.map(([id, label, Icon]) => (
+        <aside className="admin-sidebar">
+          <div className="admin-sidebar-header">
+            <div className="admin-sidebar-brand">
+              <ShieldCheck size={23} />
+              <span>Quản trị</span>
+            </div>
             <button
               type="button"
-              key={id}
-              className={tab === id ? "active" : ""}
+              className="icon-button admin-sidebar-toggle"
               aria-label={
-                id === "users" && registrations.count
-                  ? `${label}, ${registrations.count} người dùng mới đăng ký`
-                  : id === "chefs" && applications.count
-                    ? `${label}, ${applications.count} yêu cầu mở bếp mới`
-                    : label
+                collapsed ? "Mở rộng menu quản trị" : "Thu gọn menu quản trị"
               }
-              title={
-                id === "users" && registrations.count
-                  ? `${label}: +${registrations.count} user mới`
-                  : id === "chefs" && applications.count
-                    ? `${label}: +${applications.count} yêu cầu mở bếp mới`
-                    : label
-              }
-              aria-current={tab === id ? "page" : undefined}
-              onClick={() => navigateAdmin(id)}
+              title={collapsed ? "Mở rộng menu" : "Thu gọn menu"}
+              aria-expanded={!collapsed}
+              aria-controls="admin-navigation"
+              onClick={toggleSidebar}
             >
-              <Icon size={19} />
-              <span>{label}</span>
-              {id === "users" && registrations.count > 0 && (
-                <small className="admin-registration-badge" aria-hidden="true">
-                  <AnimatedValue>{`+${registrations.count}`}</AnimatedValue>
-                  <b>user</b>
-                </small>
-              )}
-              {id === "chefs" && applications.count > 0 && (
-                <small className="admin-registration-badge" aria-hidden="true">
-                  <AnimatedValue>{`+${applications.count}`}</AnimatedValue>
-                  <b>yêu cầu</b>
-                </small>
+              {collapsed ? (
+                <PanelLeftOpen size={20} />
+              ) : (
+                <PanelLeftClose size={20} />
               )}
             </button>
-          ))}
-        </nav>
-        <Link
-          href="/"
-          className="admin-sidebar-exit"
-          title="Xem ứng dụng"
-          aria-label="Xem ứng dụng"
-        >
-          <House size={19} />
-          <span>Xem ứng dụng</span>
-        </Link>
-      </aside>
-      <section className="admin-content" aria-label="Nội dung quản trị">
-        <PageTitle
-          title={items.find(([id]) => id === tab)?.[1] || "Quản trị"}
-          subtitle="Quản trị hệ thống"
-        />
-        {registrations.error && (
-          <Notice error>
-            Không thể cập nhật thông báo user mới: {registrations.error}{" "}
-            <button className="text-button" onClick={registrations.reload}>
-              Thử lại
-            </button>
-          </Notice>
-        )}
-        {applications.error && (
-          <Notice error>
-            Không thể cập nhật thông báo mở bếp: {applications.error}{" "}
-            <button className="text-button" onClick={applications.reload}>
-              Thử lại
-            </button>
-          </Notice>
-        )}
-        <BackgroundRefreshNotice loads={[{ data, error, reload }]} />
-        {!["overview", "users", "chefs", "products", "orders"].includes(tab) &&
-        !data ? (
-          error ? (
-            <Notice error>{error}</Notice>
-          ) : (
-            <BrandLoading mode="section" label="Đang tải quản trị…" />
-          )
-        ) : (
-          <>
-            {tab === "overview" && (
-              <>
-                <AdminOverview onNavigate={navigateAdmin} />
-                <AdminPreorderMonitor />
-              </>
-            )}
-            {tab === "users" && <AdminUsers />}
-            {tab === "chefs" && <AdminChefs onNavigate={navigateAdmin} />}
-            {tab === "products" && <AdminProducts onNavigate={navigateAdmin} />}
-            {tab === "orders" && <AdminOrders onNavigate={navigateAdmin} />}
-            {tab === "settings" && (
-              <>
-                <MealCutoffSettings
-                  meals={data.meals}
-                  onSaved={() => {
-                    reload();
-                    refresh();
-                  }}
-                />
-                <AdminPreorderSettings />
-                <AdminHomePopups />
-                <form
-                  className="panel form narrow"
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    const f = new FormData(e.currentTarget);
-                    void run("admin/delivery", {
-                      baseFee: Number(f.get("base")),
-                      perKm: Number(f.get("km")),
+          </div>
+          <nav
+            id="admin-navigation"
+            className="admin-navigation"
+            aria-label="Các mục quản trị"
+          >
+            {items.map(([id, label, Icon]) => (
+              <button
+                type="button"
+                key={id}
+                className={tab === id ? "active" : ""}
+                aria-label={
+                  id === "users" && registrations.count
+                    ? `${label}, ${registrations.count} người dùng mới đăng ký`
+                    : id === "chefs" && applications.count
+                      ? `${label}, ${applications.count} yêu cầu mở bếp mới`
+                      : (id === "orders" || id === "payments") &&
+                          activity.counts[id]
+                        ? `${label}, ${activity.counts[id]} ${id === "orders" ? "đơn mới" : "hồ sơ mới hoặc cập nhật"}`
+                        : label
+                }
+                title={
+                  id === "users" && registrations.count
+                    ? `${label}: +${registrations.count} user mới`
+                    : id === "chefs" && applications.count
+                      ? `${label}: +${applications.count} yêu cầu mở bếp mới`
+                      : (id === "orders" || id === "payments") &&
+                          activity.counts[id]
+                        ? `${label}, ${activity.counts[id]} ${id === "orders" ? "đơn mới" : "hồ sơ mới hoặc cập nhật"}`
+                        : label
+                }
+                aria-current={tab === id ? "page" : undefined}
+                onClick={(e) => {
+                  if (window.matchMedia("(max-width: 767px)").matches)
+                    e.currentTarget.scrollIntoView({
+                      behavior: "smooth",
+                      block: "nearest",
+                      inline: "nearest",
                     });
-                  }}
-                >
-                  <h2>Phí giao</h2>
-                  <div className="form-row">
-                    <Field label="Phí cơ bản (đ)">
-                      <input
-                        name="base"
-                        type="number"
-                        min="0"
-                        defaultValue={
-                          (typeof data.delivery === "string"
-                            ? JSON.parse(data.delivery)
-                            : data.delivery
-                          )?.baseFee || 0
-                        }
-                      />
-                    </Field>
-                    <Field label="Phí mỗi km đường đi (đ)">
-                      <input
-                        name="km"
-                        type="number"
-                        min="0"
-                        defaultValue={
-                          (typeof data.delivery === "string"
-                            ? JSON.parse(data.delivery)
-                            : data.delivery
-                          )?.perKm || 0
-                        }
-                      />
-                    </Field>
-                  </div>
-                  <Notice>
-                    Phí theo km yêu cầu cấu hình Goong để tính đường đi.
-                  </Notice>
-                  <Button type="submit">Lưu phí giao</Button>
-                </form>
-              </>
-            )}
-            {tab === "sale" && (
-              <>
-                <div className="dashboard-heading">
-                  <h2>Sự kiện giảm giá</h2>
-                  <Button
-                    onClick={() =>
-                      setForm(form === "campaign" ? "" : "campaign")
-                    }
-                  >
-                    <Plus size={16} /> Tạo sự kiện
-                  </Button>
-                </div>
-                {form === "campaign" && (
+                  navigateAdmin(id);
+                }}
+              >
+                <Icon size={19} />
+                <span>{label}</span>
+                {id === "users" && (
+                  <AdminBadge count={registrations.count} label="user" />
+                )}
+                {id === "chefs" && (
+                  <AdminBadge count={applications.count} label="yêu cầu" />
+                )}
+                {(id === "orders" || id === "payments") && (
+                  <AdminBadge
+                    count={activity.counts[id]}
+                    label={id === "orders" ? "đơn" : "hồ sơ"}
+                  />
+                )}
+              </button>
+            ))}
+          </nav>
+          <Link
+            href="/"
+            className="admin-sidebar-exit"
+            title="Xem ứng dụng"
+            aria-label="Xem ứng dụng"
+          >
+            <House size={19} />
+            <span>Xem ứng dụng</span>
+          </Link>
+        </aside>
+        <section className="admin-content" aria-label="Nội dung quản trị">
+          <PageTitle
+            title={items.find(([id]) => id === tab)?.[1] || "Quản trị"}
+            subtitle="Quản trị hệ thống"
+          />
+          {registrations.error && (
+            <Notice error>
+              Không thể cập nhật thông báo user mới: {registrations.error}{" "}
+              <button className="text-button" onClick={registrations.reload}>
+                Thử lại
+              </button>
+            </Notice>
+          )}
+          {applications.error && (
+            <Notice error>
+              Không thể cập nhật thông báo mở bếp: {applications.error}{" "}
+              <button className="text-button" onClick={applications.reload}>
+                Thử lại
+              </button>
+            </Notice>
+          )}
+          <BackgroundRefreshNotice loads={[{ data, error, reload }]} />
+          {activity.error && (
+            <Notice error>
+              Chưa cập nhật được thông báo mới. {activity.error}{" "}
+              <button className="text-button" onClick={activity.retry}>
+                Thử lại
+              </button>
+            </Notice>
+          )}
+          {!["overview", "users", "chefs", "products", "orders"].includes(
+            tab,
+          ) && !data ? (
+            error ? (
+              <Notice error>{error}</Notice>
+            ) : (
+              <BrandLoading mode="section" label="Đang tải quản trị…" />
+            )
+          ) : (
+            <>
+              {tab === "overview" && (
+                <>
+                  <AdminOverview onNavigate={navigateAdmin} />
+                  <AdminPreorderMonitor />
+                </>
+              )}
+              {tab === "users" && <AdminUsers />}
+              {tab === "chefs" && <AdminChefs onNavigate={navigateAdmin} />}
+              {tab === "products" && (
+                <AdminProducts onNavigate={navigateAdmin} />
+              )}
+              {tab === "orders" && <AdminOrders onNavigate={navigateAdmin} />}
+              {tab === "settings" && (
+                <>
+                  <MealCutoffSettings
+                    meals={data.meals}
+                    onSaved={() => {
+                      reload();
+                      refresh();
+                    }}
+                  />
+                  <AdminPreorderSettings />
+                  <AdminHomePopups />
                   <form
                     className="panel form narrow"
                     onSubmit={(e) => {
                       e.preventDefault();
                       const f = new FormData(e.currentTarget);
-                      void run("admin/campaigns", {
-                        name: f.get("name"),
-                        active: true,
-                        startsAt: new Date(
-                          String(f.get("start")),
-                        ).toISOString(),
-                        endsAt: new Date(String(f.get("end"))).toISOString(),
+                      void run("admin/delivery", {
+                        baseFee: Number(f.get("base")),
+                        perKm: Number(f.get("km")),
                       });
-                      setForm("");
                     }}
                   >
-                    <Field label="Tên sự kiện">
-                      <input name="name" required />
-                    </Field>
+                    <h2>Phí giao</h2>
                     <div className="form-row">
-                      <Field label="Bắt đầu">
-                        <AppDateInput
-                          name="start"
-                          type="datetime-local"
-                          required
+                      <Field label="Phí cơ bản (đ)">
+                        <input
+                          name="base"
+                          type="number"
+                          min="0"
+                          defaultValue={
+                            (typeof data.delivery === "string"
+                              ? JSON.parse(data.delivery)
+                              : data.delivery
+                            )?.baseFee || 0
+                          }
                         />
                       </Field>
-                      <Field label="Kết thúc">
-                        <AppDateInput
-                          name="end"
-                          type="datetime-local"
-                          required
+                      <Field label="Phí mỗi km đường đi (đ)">
+                        <input
+                          name="km"
+                          type="number"
+                          min="0"
+                          defaultValue={
+                            (typeof data.delivery === "string"
+                              ? JSON.parse(data.delivery)
+                              : data.delivery
+                            )?.perKm || 0
+                          }
                         />
                       </Field>
                     </div>
-                    <Button type="submit">Tạo & bật sự kiện</Button>
+                    <Notice>
+                      Phí theo km yêu cầu cấu hình Goong để tính đường đi.
+                    </Notice>
+                    <Button type="submit">Lưu phí giao</Button>
                   </form>
-                )}
-                {data.campaigns.map((c: any) => (
-                  <div className="panel spread" key={c.id}>
-                    <div>
-                      <h3>{c.name}</h3>
-                      <p className="muted small">
-                        {c.active ? "Đang bật" : "Đã tắt"}
-                      </p>
-                    </div>
+                </>
+              )}
+              {tab === "sale" && (
+                <>
+                  <div className="dashboard-heading">
+                    <h2>Sự kiện giảm giá</h2>
                     <Button
-                      secondary
                       onClick={() =>
-                        void run("admin/campaigns/" + c.id, {
-                          name: c.name,
-                          active: !c.active,
+                        setForm(form === "campaign" ? "" : "campaign")
+                      }
+                    >
+                      <Plus size={16} /> Tạo sự kiện
+                    </Button>
+                  </div>
+                  {form === "campaign" && (
+                    <form
+                      className="panel form narrow"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        const f = new FormData(e.currentTarget);
+                        void run("admin/campaigns", {
+                          name: f.get("name"),
+                          active: true,
                           startsAt: new Date(
-                            c.starts_at.replace(" ", "T") + "Z",
+                            String(f.get("start")),
                           ).toISOString(),
-                          endsAt: new Date(
-                            c.ends_at.replace(" ", "T") + "Z",
-                          ).toISOString(),
-                        })
-                      }
+                          endsAt: new Date(String(f.get("end"))).toISOString(),
+                        });
+                        setForm("");
+                      }}
                     >
-                      {c.active ? "Tắt sale" : "Bật sale"}
-                    </Button>
-                  </div>
-                ))}
-              </>
-            )}
-            {tab === "news" && (
-              <form
-                className="panel form narrow"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  const f = new FormData(e.currentTarget);
-                  void run("admin/news", {
-                    title: f.get("title"),
-                    body: f.get("body"),
-                    audience: f.get("audience"),
-                  });
-                }}
-              >
-                <h2>Gửi tin tức</h2>
-                <Field label="Người nhận">
-                  <AppSelect name="audience">
-                    <option value="all">Tất cả</option>
-                    <option value="user">Users</option>
-                    <option value="chef">Chefs</option>
-                  </AppSelect>
-                </Field>
-                <Field label="Tiêu đề">
-                  <input name="title" required minLength={3} />
-                </Field>
-                <Field label="Nội dung">
-                  <textarea name="body" rows={5} required minLength={5} />
-                </Field>
-                <Button type="submit">Gửi thông báo</Button>
-              </form>
-            )}
-            {tab === "banners" && (
-              <>
-                <BannerForm onSave={reload} />
-                {data.banners.map((b: any) => (
-                  <div className="panel spread" key={b.id}>
-                    <div>
-                      <h3>{b.title}</h3>
-                      <p className="muted small">{b.body}</p>
+                      <Field label="Tên sự kiện">
+                        <input name="name" required />
+                      </Field>
+                      <div className="form-row">
+                        <Field label="Bắt đầu">
+                          <AppDateInput
+                            name="start"
+                            type="datetime-local"
+                            required
+                          />
+                        </Field>
+                        <Field label="Kết thúc">
+                          <AppDateInput
+                            name="end"
+                            type="datetime-local"
+                            required
+                          />
+                        </Field>
+                      </div>
+                      <Button type="submit">Tạo & bật sự kiện</Button>
+                    </form>
+                  )}
+                  {data.campaigns.map((c: any) => (
+                    <div className="panel spread" key={c.id}>
+                      <div>
+                        <h3>{c.name}</h3>
+                        <p className="muted small">
+                          {c.active ? "Đang bật" : "Đã tắt"}
+                        </p>
+                      </div>
+                      <Button
+                        secondary
+                        onClick={() =>
+                          void run("admin/campaigns/" + c.id, {
+                            name: c.name,
+                            active: !c.active,
+                            startsAt: new Date(
+                              c.starts_at.replace(" ", "T") + "Z",
+                            ).toISOString(),
+                            endsAt: new Date(
+                              c.ends_at.replace(" ", "T") + "Z",
+                            ).toISOString(),
+                          })
+                        }
+                      >
+                        {c.active ? "Tắt sale" : "Bật sale"}
+                      </Button>
                     </div>
-                    <Button
-                      secondary
-                      onClick={() =>
-                        void run("admin/banners/" + b.id, {
-                          title: b.title,
-                          body: b.body,
-                          imageUrl: b.image_url,
-                          href: b.href,
-                          active: !b.active,
-                        })
-                      }
-                    >
-                      {b.active ? "Ẩn" : "Hiển thị"}
-                    </Button>
-                  </div>
-                ))}
-              </>
-            )}
-            {tab === "vouchers" && (
-              <>
-                <VoucherForm chefs={data.chefs} onSave={reload} />
-                {data.vouchers.map((v: any) => (
-                  <div className="panel spread" key={v.id}>
-                    <div>
-                      <h3>{v.title}</h3>
-                      <p className="muted small">
-                        {v.code} · {v.chef_name} · Đã dùng{" "}
-                        <AnimatedValue>{v.used_count}</AnimatedValue>/
-                        <AnimatedValue>{v.max_uses}</AnimatedValue>
-                      </p>
+                  ))}
+                </>
+              )}
+              {tab === "news" && (
+                <form
+                  className="panel form narrow"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const f = new FormData(e.currentTarget);
+                    void run("admin/news", {
+                      title: f.get("title"),
+                      body: f.get("body"),
+                      audience: f.get("audience"),
+                    });
+                  }}
+                >
+                  <h2>Gửi tin tức</h2>
+                  <Field label="Người nhận">
+                    <AppSelect name="audience">
+                      <option value="all">Tất cả</option>
+                      <option value="user">Users</option>
+                      <option value="chef">Chefs</option>
+                    </AppSelect>
+                  </Field>
+                  <Field label="Tiêu đề">
+                    <input name="title" required minLength={3} />
+                  </Field>
+                  <Field label="Nội dung">
+                    <textarea name="body" rows={5} required minLength={5} />
+                  </Field>
+                  <Button type="submit">Gửi thông báo</Button>
+                </form>
+              )}
+              {tab === "banners" && (
+                <>
+                  <BannerForm onSave={reload} />
+                  {data.banners.map((b: any) => (
+                    <div className="panel spread" key={b.id}>
+                      <div>
+                        <h3>{b.title}</h3>
+                        <p className="muted small">{b.body}</p>
+                      </div>
+                      <Button
+                        secondary
+                        onClick={() =>
+                          void run("admin/banners/" + b.id, {
+                            title: b.title,
+                            body: b.body,
+                            imageUrl: b.image_url,
+                            href: b.href,
+                            active: !b.active,
+                          })
+                        }
+                      >
+                        {b.active ? "Ẩn" : "Hiển thị"}
+                      </Button>
                     </div>
-                    <strong>
-                      <AnimatedValue>{money(v.discount_amount)}</AnimatedValue>
-                    </strong>
-                  </div>
-                ))}
-              </>
-            )}
-            {tab === "payments" && (
-              <>
-                <label className="field admin-refund-filter">
-                  <span>Lọc đối soát</span>
-                  <AppSelect
-                    value={refundFilter}
-                    onChange={(e) => setRefundFilter(e.target.value)}
-                  >
-                    <option value="all">Tất cả</option>
-                    <option value="attention">Cần can thiệp</option>
-                    <option value="late">Quá hạn</option>
-                    <option value="review">Chờ duyệt</option>
-                    <option value="confirmed">Khách đã xác nhận</option>
-                    <option value="paused">Bếp tạm dừng</option>
-                  </AppSelect>
-                </label>
-                {(chefFilter ||
-                  params.get("order") ||
-                  params.get("request")) && (
-                  <Notice>
-                    Đang xem đối soát trong phạm vi đã chọn.{" "}
-                    <button
-                      className="text-button"
-                      onClick={() => navigateAdmin("payments")}
+                  ))}
+                </>
+              )}
+              {tab === "vouchers" && (
+                <>
+                  <VoucherForm chefs={data.chefs} onSave={reload} />
+                  {data.vouchers.map((v: any) => (
+                    <div className="panel spread" key={v.id}>
+                      <div>
+                        <h3>{v.title}</h3>
+                        <p className="muted small">
+                          {v.code} · {v.chef_name} · Đã dùng{" "}
+                          <AnimatedValue>{v.used_count}</AnimatedValue>/
+                          <AnimatedValue>{v.max_uses}</AnimatedValue>
+                        </p>
+                      </div>
+                      <strong>
+                        <AnimatedValue>
+                          {money(v.discount_amount)}
+                        </AnimatedValue>
+                      </strong>
+                    </div>
+                  ))}
+                </>
+              )}
+              {tab === "payments" && (
+                <>
+                  <AdminActivityViewed
+                    snapshot={
+                      data.adminActivity
+                        ? {
+                            ...data.adminActivity,
+                            items: matchingActivity(
+                              data.adminActivity.items,
+                              visibleExceptions.map((e: any) => e.id),
+                            ),
+                          }
+                        : undefined
+                    }
+                    error={error}
+                    loading={adminLoading}
+                    reload={reload}
+                  />
+                  <label className="field admin-refund-filter">
+                    <span>Lọc đối soát</span>
+                    <AppSelect
+                      value={refundFilter}
+                      onChange={(e) => setRefundFilter(e.target.value)}
                     >
-                      Xem tất cả
-                    </button>
-                  </Notice>
-                )}
-                {data.exceptions
-                  .filter(
+                      <option value="all">Tất cả</option>
+                      <option value="attention">Cần can thiệp</option>
+                      <option value="late">Quá hạn</option>
+                      <option value="review">Chờ duyệt</option>
+                      <option value="confirmed">Khách đã xác nhận</option>
+                      <option value="paused">Bếp tạm dừng</option>
+                    </AppSelect>
+                  </label>
+                  {(chefFilter ||
+                    params.get("order") ||
+                    params.get("request")) && (
+                    <Notice>
+                      Đang xem đối soát trong phạm vi đã chọn.{" "}
+                      <button
+                        className="text-button"
+                        onClick={() => navigateAdmin("payments")}
+                      >
+                        Xem tất cả
+                      </button>
+                    </Notice>
+                  )}
+                  {data.exceptions
+                    .filter(
+                      (e: any) =>
+                        (!chefFilter || e.chef_id === chefFilter) &&
+                        (refundFilter === "all" ||
+                          (refundFilter === "attention" &&
+                            (e.disputed || e.overdue || e.help_at)) ||
+                          (refundFilter === "late" && e.overdue) ||
+                          (refundFilter === "review" &&
+                            e.status === "REVIEW") ||
+                          (refundFilter === "confirmed" &&
+                            e.receipt_response === "FULL") ||
+                          (refundFilter === "paused" &&
+                            (e.held || e.chef_status === "suspended"))) &&
+                        (!params.get("order") ||
+                          e.order_id === params.get("order")) &&
+                        (!params.get("request") ||
+                          e.id === params.get("request")),
+                    )
+                    .map((e: any) => (
+                      <div className="panel" key={e.id}>
+                        <div className="spread">
+                          <h3>Đơn #{e.code}</h3>
+                          <span className="status" data-status={e.status}>
+                            {PAYMENT_REQUEST_STATUSES[e.status] || e.status}
+                          </span>
+                        </div>
+                        <p className="muted small">
+                          {PAYMENT_REQUEST_KINDS[e.kind] || e.kind} ·{" "}
+                          <AnimatedValue>{money(e.amount)}</AnimatedValue>
+                        </p>
+                        <p className="muted small">
+                          {e.customer_name} · {e.chef_name}
+                        </p>
+                        {e.contact_phone && (
+                          <p className="small">
+                            Số điện thoại liên hệ: {e.contact_phone}
+                          </p>
+                        )}
+                        <p style={{ margin: "12px 0", fontSize: 12 }}>
+                          {e.note}
+                        </p>
+                        <Link
+                          className="text-button"
+                          href={"/orders/" + e.order_id}
+                        >
+                          Xem đơn
+                        </Link>
+                        {e.customer_request_id && (
+                          <>
+                            <RefundDeadline role="admin" value={e} />
+                            <AdminRefundControls value={e} onChange={reload} />
+                            <PaymentRequestEvidence value={e} />
+                            {e.review_note && (
+                              <Notice>Hệ thống: {e.review_note}</Notice>
+                            )}
+                            {e.status === "OPEN" && (
+                              <p className="muted small">
+                                Đang chờ bếp gửi bằng chứng giải quyết.
+                              </p>
+                            )}
+                            {e.status === "REVIEW" && (
+                              <AdminPaymentRequestReview
+                                value={e}
+                                onChange={reload}
+                              />
+                            )}
+                          </>
+                        )}
+                        {!e.customer_request_id && e.status === "OPEN" && (
+                          <div className="form-row">
+                            <Button
+                              secondary
+                              onClick={() =>
+                                void run("admin/exceptions/" + e.id, {
+                                  status: "RESOLVED",
+                                  note: "Quản trị đã kiểm tra và giải quyết.",
+                                })
+                              }
+                            >
+                              Đã giải quyết
+                            </Button>
+                            <Button
+                              secondary
+                              onClick={() => {
+                                const note = prompt(
+                                  "Thông tin đã kiểm tra tiền hoàn:",
+                                );
+                                if (note)
+                                  void run("admin/exceptions/" + e.id, {
+                                    status: "REFUNDED",
+                                    note,
+                                  });
+                              }}
+                            >
+                              Đã xác nhận hoàn tiền
+                            </Button>
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  {!data.exceptions.some(
                     (e: any) =>
                       (!chefFilter || e.chef_id === chefFilter) &&
                       (refundFilter === "all" ||
@@ -1468,109 +1640,14 @@ export function AdminDashboard() {
                         e.order_id === params.get("order")) &&
                       (!params.get("request") ||
                         e.id === params.get("request")),
-                  )
-                  .map((e: any) => (
-                    <div className="panel" key={e.id}>
-                      <div className="spread">
-                        <h3>Đơn #{e.code}</h3>
-                        <span className="status" data-status={e.status}>
-                          {PAYMENT_REQUEST_STATUSES[e.status] || e.status}
-                        </span>
-                      </div>
-                      <p className="muted small">
-                        {PAYMENT_REQUEST_KINDS[e.kind] || e.kind} ·{" "}
-                        <AnimatedValue>{money(e.amount)}</AnimatedValue>
-                      </p>
-                      <p className="muted small">
-                        {e.customer_name} · {e.chef_name}
-                      </p>
-                      {e.contact_phone && (
-                        <p className="small">
-                          Số điện thoại liên hệ: {e.contact_phone}
-                        </p>
-                      )}
-                      <p style={{ margin: "12px 0", fontSize: 12 }}>{e.note}</p>
-                      <Link
-                        className="text-button"
-                        href={"/orders/" + e.order_id}
-                      >
-                        Xem đơn
-                      </Link>
-                      {e.customer_request_id && (
-                        <>
-                          <RefundDeadline role="admin" value={e} />
-                          <AdminRefundControls value={e} onChange={reload} />
-                          <PaymentRequestEvidence value={e} />
-                          {e.review_note && (
-                            <Notice>Hệ thống: {e.review_note}</Notice>
-                          )}
-                          {e.status === "OPEN" && (
-                            <p className="muted small">
-                              Đang chờ bếp gửi bằng chứng giải quyết.
-                            </p>
-                          )}
-                          {e.status === "REVIEW" && (
-                            <AdminPaymentRequestReview
-                              value={e}
-                              onChange={reload}
-                            />
-                          )}
-                        </>
-                      )}
-                      {!e.customer_request_id && e.status === "OPEN" && (
-                        <div className="form-row">
-                          <Button
-                            secondary
-                            onClick={() =>
-                              void run("admin/exceptions/" + e.id, {
-                                status: "RESOLVED",
-                                note: "Quản trị đã kiểm tra và giải quyết.",
-                              })
-                            }
-                          >
-                            Đã giải quyết
-                          </Button>
-                          <Button
-                            secondary
-                            onClick={() => {
-                              const note = prompt(
-                                "Thông tin đã kiểm tra tiền hoàn:",
-                              );
-                              if (note)
-                                void run("admin/exceptions/" + e.id, {
-                                  status: "REFUNDED",
-                                  note,
-                                });
-                            }}
-                          >
-                            Đã xác nhận hoàn tiền
-                          </Button>
-                        </div>
-                      )}
-                    </div>
-                  ))}
-                {!data.exceptions.some(
-                  (e: any) =>
-                    (!chefFilter || e.chef_id === chefFilter) &&
-                    (refundFilter === "all" ||
-                      (refundFilter === "attention" &&
-                        (e.disputed || e.overdue || e.help_at)) ||
-                      (refundFilter === "late" && e.overdue) ||
-                      (refundFilter === "review" && e.status === "REVIEW") ||
-                      (refundFilter === "confirmed" &&
-                        e.receipt_response === "FULL") ||
-                      (refundFilter === "paused" &&
-                        (e.held || e.chef_status === "suspended"))) &&
-                    (!params.get("order") ||
-                      e.order_id === params.get("order")) &&
-                    (!params.get("request") || e.id === params.get("request")),
-                ) && <Empty icon={Wallet} title="Chưa có yêu cầu đối soát" />}
-              </>
-            )}
-          </>
-        )}
-      </section>
-    </div>
+                  ) && <Empty icon={Wallet} title="Chưa có yêu cầu đối soát" />}
+                </>
+              )}
+            </>
+          )}
+        </section>
+      </div>
+    </AdminActivityProvider>
   );
 }
 function BannerForm({ onSave }: { onSave: () => void }) {
