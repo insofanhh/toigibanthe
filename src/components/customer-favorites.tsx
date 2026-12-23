@@ -1,6 +1,7 @@
 "use client";
 import { useState, useEffect } from "react";
 import type { Dish, Feed } from "@/lib/domain";
+import { DEFAULT_BROWSING_LOCATION } from "@/lib/default-location";
 import { useApp, post, request } from "./providers";
 import {
   useLoad,
@@ -17,8 +18,9 @@ import { Link } from "./page-motion";
 export function CustomerFavorites() {
   const { user, location, revision, refresh, toast, setLocationOpen } =
     useApp();
+  const browsingLocation = location || DEFAULT_BROWSING_LOCATION;
   const point =
-    "lat=" + (location?.lat ?? 10.7817) + "&lng=" + (location?.lng ?? 106.6809);
+    "lat=" + browsingLocation.lat + "&lng=" + browsingLocation.lng;
   const { data, error, reload } = useLoad(user ? "favorites?" + point : null, [
     revision,
   ]);

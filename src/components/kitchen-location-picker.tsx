@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { LocateFixed, MapPin, Search, X } from "lucide-react";
 import { loadGoongSDK } from "@/lib/goong-sdk";
+import { DEFAULT_BROWSING_LOCATION } from "@/lib/default-location";
 import {
   currentPosition,
   goongArea,
@@ -178,7 +179,7 @@ export function KitchenLocationPicker({
         sdk.accessToken = key;
         const center = mapPoint
           ? [mapPoint.lng, mapPoint.lat]
-          : [106.6809, 10.7817];
+          : [DEFAULT_BROWSING_LOCATION.lng, DEFAULT_BROWSING_LOCATION.lat];
         const instance = new sdk.Map({
           container: el.current,
           style: "https://tiles.goong.io/assets/goong_map_web.json",

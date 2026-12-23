@@ -1,5 +1,6 @@
 "use client";
 import { CustomerRefunds } from "./customer-refunds";
+import { DEFAULT_BROWSING_LOCATION as fallbackLocation } from "@/lib/default-location";
 import { useCartAvailability } from "./use-cart-availability";
 import { VoucherChoice } from "./voucher-choice";
 import { DeliveryFeeBreakdown } from "./delivery-fee-breakdown";
@@ -163,11 +164,6 @@ const DeliveryMap = dynamic(
     loading: () => <div className="loading">Đang tải bản đồ…</div>,
   },
 );
-const fallbackLocation = {
-  address: "Quận 3, TP. Hồ Chí Minh",
-  lat: 10.7817,
-  lng: 106.6809,
-};
 export function useLoad<T = any>(
   path: string | null,
   dependencies: unknown[] = [],
@@ -1110,7 +1106,7 @@ function Home() {
       </div>
       {storageReady && !location && (
         <button className="area-note" onClick={() => setLocationOpen(true)}>
-          <MapPin size={14} /> Đang xem khu vực Quận 3, TP.HCM{" "}
+          <MapPin size={14} /> Đang xem khu vực {fallbackLocation.address}{" "}
           <span>
             Đổi địa chỉ <ChevronRight size={13} />
           </span>

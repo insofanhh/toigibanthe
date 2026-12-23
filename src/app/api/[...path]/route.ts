@@ -1,3 +1,4 @@
+import { DEFAULT_BROWSING_LOCATION } from "@/lib/default-location";
 import {
   activityAlerts,
   seeActivity,
@@ -392,8 +393,8 @@ async function dispatch(req: Request) {
       return nearbyMapChefs({ ...location, address: "" });
     }
     const user = await actor(false),
-      lat = Number(url.searchParams.get("lat") || 10.7817),
-      lng = Number(url.searchParams.get("lng") || 106.6809);
+      lat = Number(url.searchParams.get("lat") || DEFAULT_BROWSING_LOCATION.lat),
+      lng = Number(url.searchParams.get("lng") || DEFAULT_BROWSING_LOCATION.lng);
     point.parse({ lat, lng });
     return feed(
       { lat, lng, address: "" },
