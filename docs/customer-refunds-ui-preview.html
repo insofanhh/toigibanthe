@@ -1,0 +1,1090 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Xem trước UI đối soát và hoàn tiền</title>
+    <style>
+      :root {
+        --green: #206b50;
+        --text: #25362d;
+        --muted: #657268;
+        --line: #e7eae3;
+        --mint: #edf5ef;
+        --amber: #8b5b13;
+        --blue: #255a89;
+        --purple: #69519a;
+        --red: #ad3e39;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        padding: 24px;
+        background: #f3f5f1;
+        color: var(--text);
+        font-family:
+          "Be Vietnam Pro",
+          system-ui,
+          -apple-system,
+          sans-serif;
+        font-size: 13px;
+        font-weight: 400;
+      }
+      button,
+      input {
+        font: inherit;
+      }
+      button {
+        cursor: pointer;
+        color: inherit;
+      }
+      button:disabled {
+        cursor: default;
+        opacity: 0.45;
+      }
+      button:focus-visible,
+      a:focus-visible {
+        outline: 2px solid var(--green);
+        outline-offset: 3px;
+      }
+      h1,
+      h2,
+      h3,
+      p {
+        margin: 0;
+      }
+      svg {
+        width: 18px;
+        height: 18px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.6;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        flex-shrink: 0;
+      }
+      strong,
+      h1,
+      h2,
+      h3 {
+        font-weight: 500;
+      }
+      .preview-note {
+        max-width: 650px;
+        margin: 0 auto 18px;
+        display: flex;
+        justify-content: space-between;
+        gap: 18px;
+        align-items: center;
+        color: var(--muted);
+        font-size: 12px;
+        line-height: 1.6;
+      }
+      .preview-note strong {
+        color: var(--text);
+      }
+      .preview-note button {
+        border: 1px solid var(--line);
+        padding: 8px 12px;
+        border-radius: 8px;
+        background: #fff;
+        white-space: nowrap;
+      }
+      .screen {
+        width: 414px;
+        max-width: 100%;
+        height: min(870px, calc(100dvh - 105px));
+        min-height: 580px;
+        margin: auto;
+        background: white;
+        border: 1px solid var(--line);
+        border-radius: 22px;
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+        box-shadow: 0 12px 35px #25362d08;
+      }
+      .content {
+        padding: 20px 16px 28px;
+        overflow: auto;
+        flex: 1;
+        scrollbar-width: thin;
+      }
+      .back {
+        border: 0;
+        background: none;
+        display: flex;
+        gap: 7px;
+        align-items: center;
+        padding: 0;
+        min-height: 36px;
+        color: var(--muted);
+        font-size: 12px;
+        margin-bottom: 12px;
+      }
+      .back svg {
+        width: 17px;
+        height: 17px;
+      }
+      h1 {
+        font-size: 25px;
+        line-height: 1.3;
+        letter-spacing: -0.6px;
+        margin-bottom: 20px;
+      }
+      .tabs {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 4px;
+        background: #f1f5f0;
+        border-radius: 12px;
+        padding: 4px;
+        margin-bottom: 16px;
+      }
+      .tabs button {
+        border: 0;
+        border-radius: 9px;
+        background: transparent;
+        color: var(--muted);
+        min-height: 46px;
+        padding: 7px 4px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 5px;
+        font-size: 12px;
+        min-width: 0;
+      }
+      .tabs button.selected {
+        background: #fff;
+        color: var(--green);
+        box-shadow: 0 1px 6px #163e2c0c;
+      }
+      .tabs span {
+        line-height: 1.35;
+      }
+      .tabs b {
+        font-weight: 400;
+        font-size: 11px;
+        min-width: 17px;
+        border-radius: 5px;
+        background: #e9f2eb;
+        padding: 1px 4px;
+        font-variant-numeric: tabular-nums;
+      }
+      .intro {
+        font-size: 12px;
+        line-height: 1.65;
+        color: var(--muted);
+        margin-bottom: 14px;
+      }
+      .cards {
+        display: grid;
+        gap: 12px;
+      }
+      .card {
+        border: 1px solid var(--line);
+        border-radius: 13px;
+        padding: 14px;
+        background: white;
+      }
+      .card-main {
+        display: block;
+        text-decoration: none;
+        color: inherit;
+      }
+      .card-heading {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 10px;
+        align-items: start;
+      }
+      .card h2 {
+        font-size: 15px;
+        line-height: 1.4;
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+      }
+      .amount {
+        font-size: 15px;
+        line-height: 1.4;
+        white-space: nowrap;
+        font-variant-numeric: tabular-nums;
+      }
+      .meta {
+        font-size: 11px;
+        line-height: 1.45;
+        color: var(--muted);
+        margin: 3px 0 8px;
+      }
+      .pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        border-radius: 6px;
+        padding: 3px 7px;
+        font-size: 11px;
+        font-weight: 400;
+        line-height: 1.4;
+        width: fit-content;
+      }
+      .pill svg {
+        height: 12px;
+        width: 12px;
+      }
+      .amber {
+        color: var(--amber);
+        background: #fff5dc;
+      }
+      .blue {
+        color: var(--blue);
+        background: #eef4fc;
+      }
+      .purple {
+        color: var(--purple);
+        background: #f2eef9;
+      }
+      .green {
+        color: var(--green);
+        background: #edf5ef;
+      }
+      .gray {
+        color: #657268;
+        background: #f1f3f0;
+      }
+      .description {
+        font-size: 12px;
+        line-height: 1.5;
+        color: var(--muted);
+        margin-top: 6px;
+      }
+      .warning {
+        display: flex;
+        gap: 5px;
+        color: var(--red);
+        font-size: 11px;
+        line-height: 1.5;
+        margin-top: 8px;
+      }
+      .warning svg {
+        width: 14px;
+        height: 14px;
+      }
+      .card-foot {
+        margin-top: 10px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      .secondary-link {
+        display: inline-flex;
+        align-items: center;
+        gap: 2px;
+        font-size: 12px;
+        min-height: 44px;
+        text-decoration: none;
+        color: var(--green);
+        background: none;
+        border: 0;
+        padding: 0;
+      }
+      .secondary-link svg {
+        width: 14px;
+        height: 14px;
+      }
+      .primary {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        min-height: 44px;
+        padding: 10px 12px;
+        border-radius: 9px;
+        background: var(--green);
+        border: 1px solid var(--green);
+        color: #fff;
+        font-size: 12px;
+      }
+      .primary svg {
+        height: 15px;
+        width: 15px;
+      }
+      .secondary {
+        background: #fff;
+        border: 1px solid var(--line);
+        border-radius: 9px;
+        min-height: 44px;
+        padding: 10px 14px;
+        font-size: 12px;
+      }
+      .end {
+        margin-top: 20px;
+        text-align: center;
+        font-size: 11px;
+        color: var(--muted);
+      }
+      .nav {
+        border-top: 1px solid var(--line);
+        display: grid;
+        grid-template-columns: repeat(5, 1fr);
+        padding: 9px 4px 12px;
+        gap: 2px;
+        background: white;
+      }
+      .nav span {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 5px;
+        font-size: 10px;
+        color: #798479;
+        line-height: 1.4;
+        min-width: 0;
+      }
+      .nav svg {
+        width: 20px;
+        height: 20px;
+      }
+      .nav .selected {
+        color: var(--green);
+      }
+      .nav .selected svg {
+        background: var(--mint);
+        border-radius: 8px;
+        box-shadow: 0 0 0 6px var(--mint);
+      }
+      .hidden {
+        display: none !important;
+      }
+      .detail-heading {
+        margin-bottom: 16px;
+      }
+      .detail-heading h1 {
+        font-size: 21px;
+        margin-bottom: 5px;
+      }
+      .detail-heading p {
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .summary {
+        background: #f7faf7;
+        border: 1px solid var(--line);
+        border-radius: 13px;
+        padding: 16px;
+        margin-bottom: 14px;
+      }
+      .summary .label {
+        color: var(--muted);
+        font-size: 11px;
+      }
+      .summary .big-amount {
+        display: block;
+        font-size: 28px;
+        font-weight: 500;
+        letter-spacing: -0.7px;
+        margin: 6px 0 10px;
+      }
+      .section {
+        border: 1px solid var(--line);
+        padding: 15px;
+        border-radius: 13px;
+        margin-bottom: 14px;
+      }
+      .section h2 {
+        font-size: 14px;
+        margin-bottom: 8px;
+      }
+      .section > .primary {
+        margin-top: 14px;
+        width: 100%;
+      }
+      .section .secondary-link {
+        min-height: 36px;
+      }
+      .timeline {
+        padding-left: 0;
+        list-style: none;
+        margin: 12px 0 0;
+      }
+      .timeline li {
+        position: relative;
+        margin-left: 7px;
+        padding: 0 0 16px 19px;
+        border-left: 1px solid #d9e8de;
+        font-size: 12px;
+      }
+      .timeline li:last-child {
+        border-left-color: transparent;
+        padding-bottom: 0;
+      }
+      .timeline li:before {
+        content: "";
+        position: absolute;
+        left: -5px;
+        top: 3px;
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: var(--green);
+        box-shadow: 0 0 0 3px white;
+      }
+      .timeline small {
+        display: block;
+        font-size: 11px;
+        color: var(--muted);
+        margin-top: 4px;
+      }
+      details {
+        border-top: 1px solid var(--line);
+        padding-top: 12px;
+        margin-top: 12px;
+      }
+      summary {
+        cursor: pointer;
+        color: var(--green);
+        font-size: 12px;
+        min-height: 32px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+      }
+      .details-copy {
+        font-size: 12px;
+        line-height: 1.8;
+        color: var(--muted);
+        padding: 6px 0;
+      }
+      .sheet {
+        border: 0;
+        border-radius: 20px 20px 0 0;
+        padding: 0;
+        width: min(430px, 100%);
+        max-height: 90dvh;
+        position: fixed;
+        inset: auto 0 0;
+        margin: 0 auto;
+        color: var(--text);
+        background: white;
+        overflow: auto;
+      }
+      .sheet::backdrop {
+        background: #233d3459;
+      }
+      .sheet-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 16px 18px;
+        border-bottom: 1px solid var(--line);
+      }
+      .sheet-head h2 {
+        font-size: 16px;
+      }
+      .icon-button {
+        display: grid;
+        place-items: center;
+        border: 0;
+        background: none;
+        width: 36px;
+        height: 36px;
+      }
+      .sheet-body {
+        padding: 18px;
+        display: grid;
+        gap: 16px;
+      }
+      .sheet-context {
+        color: var(--muted);
+        font-size: 12px;
+        line-height: 1.7;
+      }
+      .sheet-context strong {
+        display: block;
+        font-size: 23px;
+        color: var(--text);
+        margin-top: 4px;
+      }
+      .options {
+        display: grid;
+        gap: 10px;
+      }
+      .option {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 13px 12px;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        min-height: 48px;
+        font-size: 13px;
+        cursor: pointer;
+      }
+      .option:has(input:checked) {
+        border-color: var(--green);
+        background: #f4f9f5;
+      }
+      .option input {
+        accent-color: var(--green);
+        width: 17px;
+        height: 17px;
+        margin: 0;
+      }
+      .field {
+        display: grid;
+        gap: 7px;
+        font-size: 12px;
+      }
+      .field input {
+        border: 1px solid var(--line);
+        padding: 12px;
+        border-radius: 9px;
+        font-size: 16px;
+        width: 100%;
+        color: var(--text);
+      }
+      .sheet-body p {
+        font-size: 13px;
+        line-height: 1.7;
+      }
+      .sheet-actions {
+        display: flex;
+        gap: 10px;
+      }
+      .sheet-actions .primary {
+        flex: 1;
+      }
+      .validation {
+        font-size: 12px;
+        color: var(--red);
+      }
+      .toast {
+        position: fixed;
+        bottom: 96px;
+        left: 50%;
+        transform: translateX(-50%);
+        width: max-content;
+        max-width: calc(100% - 32px);
+        font-size: 12px;
+        line-height: 1.5;
+        padding: 12px 16px;
+        border-radius: 10px;
+        background: #304739;
+        color: white;
+        z-index: 10;
+        box-shadow: 0 6px 22px #20352d15;
+      }
+      .sr {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        white-space: nowrap;
+        border: 0;
+      }
+      @media (max-width: 600px) {
+        body {
+          padding: 0;
+          background: white;
+        }
+        .preview-note {
+          padding: 10px 16px;
+          margin: 0;
+          gap: 8px;
+          font-size: 10px;
+          min-height: 70px;
+          border-bottom: 1px solid var(--line);
+        }
+        .preview-note button {
+          font-size: 11px;
+          padding: 7px 9px;
+        }
+        .screen {
+          width: 100%;
+          border: 0;
+          border-radius: 0;
+          box-shadow: none;
+          height: calc(100dvh - 70px);
+          min-height: 0;
+        }
+        .content {
+          padding-top: 16px;
+        }
+        h1 {
+          font-size: 24px;
+        }
+        .toast {
+          bottom: 90px;
+        }
+        .sheet-actions .primary {
+          min-width: 0;
+        }
+        .sheet-body {
+          padding-bottom: max(20px, env(safe-area-inset-bottom));
+        }
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        .sheet[open] {
+          animation: sheet-in 0.2s ease-out;
+        }
+        @keyframes appear {
+          from {
+            opacity: 0.4;
+            transform: translateY(4px);
+          }
+          to {
+            opacity: 1;
+            transform: none;
+          }
+        }
+        @keyframes sheet-in {
+          from {
+            transform: translateY(20px);
+            opacity: 0.5;
+          }
+          to {
+            transform: none;
+            opacity: 1;
+          }
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <svg aria-hidden="true" style="position: absolute; width: 0; height: 0">
+      <defs>
+        <symbol id="back" viewBox="0 0 24 24">
+          <path d="m12 5-7 7 7 7M5 12h14" />
+        </symbol>
+        <symbol id="chevron" viewBox="0 0 24 24">
+          <path d="m9 5 7 7-7 7" />
+        </symbol>
+        <symbol id="check" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="9" />
+          <path d="m8 12 3 3 5-6" />
+        </symbol>
+        <symbol id="clock" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="9" />
+          <path d="M12 7v5l3 2" />
+        </symbol>
+        <symbol id="alert" viewBox="0 0 24 24">
+          <path
+            d="m10 4-8 14c-.5 1 .2 2 1.3 2h17.4c1.1 0 1.8-1 1.3-2L14 4c-.9-1.5-3.1-1.5-4 0ZM12 9v4M12 17h.01"
+          />
+        </symbol>
+        <symbol id="home" viewBox="0 0 24 24">
+          <path d="m3 10 9-7 9 7v11h-6v-8H9v8H3Z" />
+        </symbol>
+        <symbol id="bag" viewBox="0 0 24 24">
+          <rect x="4" y="6" width="16" height="15" rx="2" />
+          <path d="M8 6V4h8v2M8 10a4 4 0 0 0 8 0" />
+        </symbol>
+        <symbol id="heart" viewBox="0 0 24 24">
+          <path
+            d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8Z"
+          />
+        </symbol>
+        <symbol id="bell" viewBox="0 0 24 24">
+          <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" />
+        </symbol>
+        <symbol id="user" viewBox="0 0 24 24">
+          <circle cx="12" cy="7" r="4" />
+          <path d="M4 21v-2a8 8 0 0 1 16 0v2" />
+        </symbol>
+        <symbol id="close" viewBox="0 0 24 24">
+          <path d="m6 6 12 12M6 18 18 6" />
+        </symbol>
+      </defs>
+    </svg>
+    <div class="preview-note">
+      <div>
+        <strong>Bản xem trước UI</strong><br />Dữ liệu minh họa · Thử chuyển
+        tab, mở thẻ và xác nhận
+      </div>
+      <button type="button" id="reset">Đặt lại mẫu</button>
+    </div>
+    <main class="screen" aria-label="Mẫu giao diện user">
+      <div class="content" id="scroll">
+        <section id="list-view">
+          <button class="back" type="button" id="profile-back">
+            <svg aria-hidden="true"><use href="#back" /></svg>Trở về
+          </button>
+          <h1>Đối soát &amp; hoàn tiền</h1>
+          <nav class="tabs" aria-label="Nhóm đối soát" id="tabs"></nav>
+          <p class="intro" id="intro"></p>
+          <div class="cards" id="cards"></div>
+          <p class="end" id="end"></p>
+        </section>
+        <section
+          id="detail-view"
+          class="hidden"
+          aria-label="Chi tiết yêu cầu"
+        ></section>
+      </div>
+      <div class="nav" aria-label="Minh họa thanh điều hướng">
+        <span
+          ><svg><use href="#home" /></svg>Home</span
+        ><span
+          ><svg><use href="#bag" /></svg>Đơn hàng</span
+        ><span
+          ><svg><use href="#heart" /></svg>Thích</span
+        ><span
+          ><svg><use href="#bell" /></svg>Thông báo</span
+        ><span class="selected"
+          ><svg><use href="#user" /></svg>Tôi</span
+        >
+      </div>
+    </main>
+    <dialog class="sheet" id="sheet" aria-labelledby="sheet-title">
+      <div class="sheet-head">
+        <h2 id="sheet-title">Xác nhận tiền hoàn</h2>
+        <button
+          class="icon-button"
+          type="button"
+          id="sheet-close"
+          aria-label="Đóng"
+        >
+          <svg><use href="#close" /></svg>
+        </button>
+      </div>
+      <form class="sheet-body" id="receipt-form" novalidate>
+        <div class="sheet-context" id="context"></div>
+        <div id="step-one">
+          <p style="margin-bottom: 12px">
+            Bạn đã nhận được khoản tiền này chưa?
+          </p>
+          <div class="options">
+            <label class="option"
+              ><input name="response" type="radio" value="FULL" />Đã nhận đủ
+              tiền</label
+            >
+            <label class="option"
+              ><input name="response" type="radio" value="PARTIAL" />Mới nhận
+              một phần</label
+            >
+            <label class="option"
+              ><input name="response" type="radio" value="NOT_RECEIVED" />Chưa
+              nhận tiền</label
+            >
+          </div>
+          <label
+            class="field hidden"
+            id="partial-field"
+            style="margin-top: 14px"
+            >Tổng số tiền đã nhận (đ)<input
+              id="partial-amount"
+              type="number"
+              inputmode="numeric"
+              min="1"
+              step="1"
+              autocomplete="off"
+          /></label>
+        </div>
+        <div id="step-two" class="hidden"></div>
+        <p class="validation hidden" id="validation" role="alert"></p>
+        <div class="sheet-actions">
+          <button class="secondary" type="button" id="sheet-back">Để sau</button
+          ><button class="primary" type="submit" id="sheet-submit" disabled>
+            Tiếp tục
+          </button>
+        </div>
+      </form>
+    </dialog>
+    <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+    <script>
+      const $ = (id) => document.getElementById(id);
+      const icon = (name) =>
+        `<svg aria-hidden="true"><use href="#${name}"/></svg>`;
+      const money = (n) => new Intl.NumberFormat("vi-VN").format(n) + "đ";
+      const groups = [
+        ["active", "Đang xử lý"],
+        ["confirm", "Cần xác nhận"],
+        ["history", "Lịch sử"],
+      ];
+      const seed = [
+        {
+          id: "F3D359EDBB",
+          chef: "Cơm nhà - Mỹ Đình",
+          amount: 74000,
+          date: "23/12/2026",
+          group: "confirm",
+        },
+        {
+          id: "91C702D94F",
+          chef: "Cơm nhà - Mỹ Đình",
+          amount: 69000,
+          date: "22/12/2026",
+          group: "confirm",
+        },
+        {
+          id: "A860707FDF",
+          chef: "Cơm nhà - Mỹ Đình",
+          amount: 69000,
+          date: "22/12/2026",
+          group: "confirm",
+        },
+        {
+          id: "5B8B6287AB",
+          chef: "Bếp An",
+          amount: 52000,
+          date: "23/12/2026",
+          group: "active",
+          overdue: true,
+        },
+        {
+          id: "6837ABD208",
+          chef: "Bếp nhà Hà",
+          amount: 85000,
+          date: "22/12/2026",
+          group: "active",
+          disputed: true,
+          received: 30000,
+        },
+        {
+          id: "01FF01AB12",
+          chef: "Bếp An",
+          amount: 45000,
+          date: "20/12/2026",
+          group: "history",
+          full: true,
+        },
+        {
+          id: "03AAF169BC",
+          chef: "Cơm nhà - Mỹ Đình",
+          amount: 18000,
+          date: "19/12/2026",
+          group: "history",
+          reconciliation: true,
+        },
+      ];
+      let data = structuredClone(seed),
+        tab = "confirm",
+        opened = null,
+        editing = null,
+        step = 1,
+        lastFocus = null,
+        listScroll = 0,
+        timer;
+      function state(v) {
+        if (v.disputed)
+          return [
+            "Đang kiểm tra lại",
+            "purple",
+            "Hệ thống đang kiểm tra phản hồi của bạn.",
+          ];
+        if (v.group === "confirm")
+          return [
+            "Cần xác nhận",
+            "amber",
+            "Bếp đã gửi chứng từ. Xác nhận khoản tiền bạn đã nhận.",
+          ];
+        if (v.group === "history")
+          return [
+            "Đã xử lý",
+            v.full ? "green" : "gray",
+            v.full
+              ? "Bạn đã xác nhận nhận đủ tiền."
+              : "Hệ thống đã duyệt kết quả đối soát.",
+          ];
+        if (v.full)
+          return [
+            "Chờ hệ thống duyệt",
+            "blue",
+            "Bạn đã xác nhận nhận đủ tiền.",
+          ];
+        return ["Chờ bếp xử lý", "amber", "Bếp đang xử lý yêu cầu hoàn tiền."];
+      }
+      function pill(v) {
+        const [label, tone] = state(v);
+        return `<span class="pill ${tone}">${icon(v.full ? "check" : "clock")}${label}</span>`;
+      }
+      function description(v) {
+        return (
+          state(v)[2] +
+          (v.received
+            ? `<br>Đã nhận ${money(v.received)} · Còn thiếu ${money(v.amount - v.received)}`
+            : "")
+        );
+      }
+      function showToast(text) {
+        clearTimeout(timer);
+        $("toast").textContent = text;
+        $("toast").classList.remove("hidden");
+        timer = setTimeout(() => $("toast").classList.add("hidden"), 3500);
+      }
+      function render() {
+        $("tabs").innerHTML = groups
+          .map(
+            ([key, name]) =>
+              `<button type="button" data-tab="${key}" class="${tab === key ? "selected" : ""}" ${tab === key ? 'aria-current="page"' : ""}><span>${name}</span><b>${data.filter((v) => v.group === key).length}</b></button>`,
+          )
+          .join("");
+        $("intro").textContent =
+          tab === "confirm"
+            ? "Xác nhận khoản tiền bạn đã nhận từ bếp."
+            : tab === "active"
+              ? "Theo dõi yêu cầu và cập nhật từ bếp, hệ thống."
+              : "Các yêu cầu đã được hệ thống duyệt xử lý.";
+        const items = data.filter((v) => v.group === tab);
+        $("cards").innerHTML = items
+          .map(
+            (v) =>
+              `<article class="card"><a class="card-main" href="#${v.id}" data-detail="${v.id}" aria-label="Chi tiết yêu cầu đơn ${v.id}"><div class="card-heading"><h2>${v.chef}</h2><strong class="amount"><span class="sr">Số tiền yêu cầu </span>${money(v.amount)}</strong></div><p class="meta">Đơn #${v.id} · ${v.date}</p>${pill(v)}<p class="description">${description(v)}</p>${v.overdue ? `<p class="warning">${icon("alert")}Đã quá hạn xử lý · Đã báo hệ thống hỗ trợ</p>` : ""}</a><div class="card-foot"><a class="secondary-link" href="#${v.id}" data-detail="${v.id}">Xem chi tiết${icon("chevron")}</a>${v.group === "confirm" ? `<button type="button" class="primary" data-confirm="${v.id}">${icon("check")}Xác nhận tiền hoàn</button>` : ""}</div></article>`,
+          )
+          .join("");
+        $("end").textContent = items.length
+          ? "Đã hiển thị tất cả yêu cầu trong mục này."
+          : "Chưa có yêu cầu trong mục này.";
+      }
+      function showDetail(id) {
+        opened = id;
+        listScroll = $("scroll").scrollTop;
+        const v = data.find((x) => x.id === id);
+        $("list-view").classList.add("hidden");
+        $("detail-view").classList.remove("hidden");
+        $("detail-view").innerHTML =
+          `<button type="button" class="back" id="detail-back">${icon("back")}Trở về</button><div class="detail-heading"><h1>${v.chef}</h1><p>Yêu cầu của đơn #${v.id}</p></div><div class="summary"><span class="label">${v.reconciliation ? "Số tiền đối soát" : "Khoản cần hoàn"}</span><strong class="big-amount">${money(v.amount)}</strong>${pill(v)}${v.overdue ? '<p class="warning">Đã quá hạn xử lý · Hệ thống đang hỗ trợ</p>' : ""}</div><section class="section"><h2>${v.group === "confirm" ? "Xác nhận tiền hoàn" : "Tình trạng yêu cầu"}</h2><p class="description">${description(v)}</p>${v.group === "confirm" ? `<button class="primary" type="button" data-confirm="${v.id}">${icon("check")}Xác nhận tiền hoàn</button>` : ""}</section><section class="section"><h2>Chứng từ từ bếp</h2><p class="description">${v.overdue ? "Bếp chưa gửi chứng từ." : "Bếp gửi ngày " + v.date + " · 14:20"}</p>${v.overdue ? "" : '<button type="button" class="secondary-link" data-preview-file>Xem chứng từ' + icon("chevron") + "</button>"}</section><section class="section"><h2>Tiến trình</h2><ol class="timeline"><li>Đã tạo yêu cầu<small>${v.date} · 12:40</small></li>${v.overdue ? "<li>Đã báo hệ thống hỗ trợ<small>" + v.date + " · 14:20</small></li>" : "<li>Bếp gửi chứng từ<small>" + v.date + " · 14:20</small></li><li>" + state(v)[0] + "<small>" + (v.full ? "Đã ghi nhận phản hồi của bạn" : "Đang chờ bước tiếp theo") + "</small></li>"}</ol><details><summary>Thông tin yêu cầu${icon("chevron")}</summary><p class="details-copy">Yêu cầu hoàn tiền do đơn bị hủy.<br>Số điện thoại liên hệ của bạn được lưu trong hồ sơ yêu cầu.<br>Tạo ngày ${v.date}.</p></details></section><button class="secondary-link" type="button" data-preview-order>Xem đơn hàng${icon("chevron")}</button>`;
+        $("scroll").scrollTop = 0;
+      }
+      function backToList() {
+        opened = null;
+        $("detail-view").classList.add("hidden");
+        $("list-view").classList.remove("hidden");
+        render();
+        $("scroll").scrollTop = listScroll;
+      }
+      function openSheet(id, button) {
+        editing = id;
+        step = 1;
+        lastFocus = button;
+        $("receipt-form").reset();
+        $("partial-field").classList.add("hidden");
+        $("step-one").classList.remove("hidden");
+        $("step-two").classList.add("hidden");
+        $("validation").classList.add("hidden");
+        $("sheet-submit").textContent = "Tiếp tục";
+        $("sheet-submit").disabled = true;
+        $("sheet-back").textContent = "Để sau";
+        const v = data.find((v) => v.id === id);
+        $("partial-amount").max = v.amount - 1;
+        $("context").innerHTML =
+          `${v.chef}<br>Đơn #${v.id}<strong>${money(v.amount)}</strong>`;
+        $("sheet").showModal();
+      }
+      function selected() {
+        return document.querySelector('input[name="response"]:checked')?.value;
+      }
+      $("receipt-form").addEventListener("change", () => {
+        $("partial-field").classList.toggle("hidden", selected() !== "PARTIAL");
+        $("sheet-submit").disabled = !selected();
+        $("validation").classList.add("hidden");
+      });
+      $("receipt-form").addEventListener("submit", (e) => {
+        e.preventDefault();
+        const response = selected(),
+          v = data.find((v) => v.id === editing),
+          received = Number($("partial-amount").value);
+        if (!response) return;
+        if (
+          response === "PARTIAL" &&
+          (!Number.isInteger(received) || received <= 0 || received >= v.amount)
+        ) {
+          $("validation").textContent =
+            "Nhập số tiền lớn hơn 0 và nhỏ hơn " + money(v.amount) + ".";
+          $("validation").classList.remove("hidden");
+          return;
+        }
+        if (step === 1) {
+          step = 2;
+          $("step-one").classList.add("hidden");
+          $("step-two").classList.remove("hidden");
+          $("sheet-back").textContent = "Trở lại";
+          $("step-two").innerHTML =
+            response === "FULL"
+              ? "<p>Bạn xác nhận đã nhận đủ <strong>" +
+                money(v.amount) +
+                '</strong> từ bếp.</p><p class="description" style="margin-top:12px">Chỉ xác nhận khi tiền đã vào tài khoản của bạn. Hệ thống sẽ kiểm tra chứng từ trước khi đóng yêu cầu.</p>'
+              : response === "PARTIAL"
+                ? "<p>Bạn đã nhận <strong>" +
+                  money(received) +
+                  '</strong>.</p><p class="description" style="margin-top:8px">Còn thiếu theo phản hồi ' +
+                  money(v.amount - received) +
+                  ". Phản hồi sẽ được gửi tới hệ thống để kiểm tra.</p>"
+                : "<p>Bạn báo chưa nhận được tiền hoàn. Hệ thống sẽ kiểm tra phản hồi của bạn.</p>";
+          $("sheet-submit").textContent =
+            response === "FULL"
+              ? "Xác nhận đã nhận đủ"
+              : response === "PARTIAL"
+                ? "Gửi phản hồi nhận một phần"
+                : "Báo chưa nhận tiền";
+          return;
+        }
+        v.group = "active";
+        v.full = response === "FULL";
+        v.disputed = response !== "FULL";
+        v.received = response === "PARTIAL" ? received : undefined;
+        $("sheet").close();
+        render();
+        if (opened) showDetail(opened);
+        showToast("Đã mô phỏng phản hồi. Yêu cầu chuyển sang Đang xử lý.");
+      });
+      $("sheet-back").addEventListener("click", () => {
+        if (step === 1) $("sheet").close();
+        else {
+          step = 1;
+          $("step-one").classList.remove("hidden");
+          $("step-two").classList.add("hidden");
+          $("sheet-back").textContent = "Để sau";
+          $("sheet-submit").textContent = "Tiếp tục";
+        }
+      });
+      $("sheet-close").addEventListener("click", () => $("sheet").close());
+      $("sheet").addEventListener(
+        "close",
+        () =>
+          lastFocus?.isConnected && lastFocus.focus({ preventScroll: true }),
+      );
+      document.addEventListener("click", (e) => {
+        const tabButton = e.target.closest("[data-tab]"),
+          detail = e.target.closest("[data-detail]"),
+          confirm = e.target.closest("[data-confirm]");
+        if (tabButton) {
+          tab = tabButton.dataset.tab;
+          render();
+        }
+        if (detail) {
+          e.preventDefault();
+          showDetail(detail.dataset.detail);
+        }
+        if (confirm) openSheet(confirm.dataset.confirm, confirm);
+        if (e.target.closest("#detail-back")) backToList();
+        if (e.target.closest("[data-preview-file]"))
+          showToast("Bản xem trước chưa kết nối tệp thật.");
+        if (e.target.closest("[data-preview-order]"))
+          showToast("Đường này sẽ mở đơn hàng liên quan trong ứng dụng.");
+      });
+      $("reset").addEventListener("click", () => {
+        data = structuredClone(seed);
+        tab = "confirm";
+        opened = null;
+        $("detail-view").classList.add("hidden");
+        $("list-view").classList.remove("hidden");
+        render();
+        $("scroll").scrollTop = 0;
+        showToast("Đã khôi phục dữ liệu minh họa.");
+      });
+      $("profile-back").addEventListener("click", () =>
+        showToast("Trong ứng dụng, thao tác này trở về trang Tôi."),
+      );
+      render();
+    </script>
+  </body>
+</html>

@@ -535,10 +535,22 @@ export async function customerRefunds(
   for (const c of counts)
     byGroup[c.group_id as keyof typeof byGroup] = Number(c.count);
   const selected = tab || (byGroup.confirm ? "confirm" : "active");
+  const ids =
+    params.has("ids") && !id
+      ? z
+          .array(z.string().regex(/^[A-Za-z0-9_-]{1,36}$/))
+          .min(1)
+          .max(100)
+          .parse(params.get("ids")!.split(","))
+      : null;
   const args: unknown[] = [user.id];
-  let where = id ? " AND e.id=?" : ` AND (${groupSQL})=?`;
-  args.push(id || selected);
-  if (cursor && !id) {
+  let where = id
+    ? " AND e.id=?"
+    : ids
+      ? " AND e.id IN (?)"
+      : ` AND (${groupSQL})=?`;
+  args.push(id || ids || selected);
+  if (cursor && !id && !ids) {
     const [at, key] = cursor.split("|");
     where += " AND (e.created_at<? OR (e.created_at=? AND e.id<?))";
     args.push(
@@ -548,15 +560,15 @@ export async function customerRefunds(
     );
   }
   const list = await rows<Case>(
-    `SELECT e.id,e.order_id,e.amount,e.kind,e.note,e.status,e.created_at,o.code,c.name chef_name,o.chef_id,
+    `SELECT e.id,e.order_id,e.amount,e.kind,e.note,e.status,e.created_at,o.code,c.name chef_name,o.chef_id,${groupSQL} group_id,
  d.contact_phone,d.resolution_note,d.resolution_type,d.evidence_asset_id,d.submitted_at,d.review_note,d.reviewed_at,
- ${REFUND_CASE_FIELDS},${FOLLOWUP_FIELDS} ${from}${where} ORDER BY e.created_at DESC,e.id DESC LIMIT ${id ? 1 : 21}`,
+ ${REFUND_CASE_FIELDS},${FOLLOWUP_FIELDS} ${from}${where} ORDER BY e.created_at DESC,e.id DESC LIMIT ${id ? 1 : ids ? 100 : 21}`,
     args,
   );
   if (id && !list.length)
     throw new AppError("Không tìm thấy yêu cầu của bạn.", 404);
-  const hasMore = list.length > 20;
-  const data = list.slice(0, 20);
+  const hasMore = !ids && list.length > 20;
+  const data = ids ? list : list.slice(0, 20);
   if (id) {
     const events = await rows<Case>(
       "SELECT id,actor_role,action,detail,created_at FROM refund_case_events WHERE exception_id=? ORDER BY created_at,id",
@@ -584,7 +596,7 @@ export async function customerRefunds(
     enabled: true,
     items: data,
     counts: byGroup,
-    tab: selected,
+    tab: id ? list[0].group_id : selected,
     nextCursor: hasMore && last ? last.created_at + "|" + last.id : null,
     serverNow: new Date().toISOString(),
   };

@@ -852,6 +852,47 @@ try {
   pass(
     "Admin phone reminder appears once in chef system inbox without private notes",
   );
+  const uiCase = await makeCase();
+  await submitPaymentResolution(chef, uiCase.orderId, proof(uiCase.id));
+  const selectedCases = await customerRefunds(
+    buyer,
+    new URLSearchParams({ ids: uiCase.id }),
+  );
+  assert.equal(selectedCases.items.length, 1);
+  assert.equal(selectedCases.items[0].group_id, "confirm");
+  assert.equal(
+    (await customerRefunds(other, new URLSearchParams({ ids: uiCase.id })))
+      .items.length,
+    0,
+  );
+  await refundReceipt(buyer, uiCase.id, await receipt(uiCase.id));
+  assert.equal(
+    (await customerRefunds(buyer, new URLSearchParams({ ids: uiCase.id })))
+      .items[0].group_id,
+    "active",
+  );
+  const samples = await rows<{ id: string }>(
+    "SELECT e.id FROM payment_exceptions e JOIN orders o ON o.id=e.order_id JOIN payment_request_details d ON d.exception_id=e.id WHERE o.user_id=? LIMIT 32",
+    [buyer.id],
+  );
+  const snapshot = await customerRefunds(
+    buyer,
+    new URLSearchParams({ ids: samples.map((v) => v.id).join(",") }),
+  );
+  assert.equal(snapshot.items.length, samples.length);
+  assert.equal(snapshot.nextCursor, null);
+  await assert.rejects(
+    customerRefunds(buyer, new URLSearchParams({ ids: "bad' OR 1=1" })),
+  );
+  await assert.rejects(
+    customerRefunds(
+      buyer,
+      new URLSearchParams({ ids: Array(101).fill(uiCase.id).join(",") }),
+    ),
+  );
+  pass(
+    "R14/17 customer snapshot refresh preserves ownership, returns all selected cases and updated groups",
+  );
   console.log("PASS refund cases integration", count, "groups");
 } finally {
   if (created) {

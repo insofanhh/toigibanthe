@@ -79,7 +79,9 @@ async function fixture() {
   return cases.at(-1);
 }
 const browser = await chromium.launch({
-  channel: process.env.BROWSER_CHANNEL || "msedge",
+  ...(process.env.TEST_BROWSER_PATH
+    ? { executablePath: process.env.TEST_BROWSER_PATH }
+    : { channel: process.env.BROWSER_CHANNEL || "msedge" }),
   headless: true,
 });
 const pages: any[] = [];
@@ -151,12 +153,15 @@ try {
       await p.goto(base + "/me");
       await p.getByText("Đối soát & hoàn tiền", { exact: true }).click();
       await p
-        .locator(".refund-list-card")
+        .locator(".customer-refund-card-main")
         .filter({ hasText: a.code })
         .waitFor();
       await pages[3].goto(base + "/me/refunds");
       await pages[3].getByText("Chưa có yêu cầu trong mục này").waitFor();
-      assert.equal(await pages[3].locator(".refund-list-card").count(), 0);
+      assert.equal(
+        await pages[3].locator(".customer-refund-card-main").count(),
+        0,
+      );
     },
   );
   await check(
@@ -191,11 +196,14 @@ try {
   await check(
     "HT-32/50 cancel confirmation restores scrolling and records nothing",
     async () => {
-      await p.locator(".refund-list-card").filter({ hasText: a.code }).click();
       await p
-        .getByRole("button", { name: "Đã nhận tiền", exact: true })
+        .locator(".customer-refund-card-main")
+        .filter({ hasText: a.code })
         .click();
-      const d = p.getByRole("dialog", { name: "Xác nhận nhận tiền" });
+      await p
+        .getByRole("button", { name: "Xác nhận tiền hoàn", exact: true })
+        .click();
+      const d = p.getByRole("dialog", { name: "Xác nhận tiền hoàn" });
       await d.getByRole("button", { name: "Để sau" }).click();
       assert.equal(await p.locator("dialog[open]").count(), 0);
       assert.equal(
@@ -217,13 +225,24 @@ try {
     "HT-29/33/41 customer confirms full amount before evidence",
     async () => {
       await p
-        .getByRole("button", { name: "Đã nhận tiền", exact: true })
+        .getByRole("button", { name: "Xác nhận tiền hoàn", exact: true })
+        .click();
+      await p
+        .getByRole("dialog")
+        .getByLabel("Đã nhận đủ tiền", { exact: true })
+        .check();
+      await p
+        .getByRole("dialog")
+        .getByRole("button", { name: "Tiếp tục", exact: true })
         .click();
       await p
         .getByRole("dialog")
         .getByRole("button", { name: "Xác nhận đã nhận đủ", exact: true })
         .click();
-      await p.getByText("Khách đã nhận đủ", { exact: true }).waitFor();
+      await p
+        .getByText(/Bạn đã.*nhận đủ tiền/)
+        .first()
+        .waitFor();
       await p.screenshot({
         path: out + "/customer-confirmed.png",
         fullPage: true,
@@ -354,7 +373,7 @@ try {
         .getByRole("button", { name: "Gửi phản hồi", exact: true })
         .click();
       await d.waitFor({ state: "hidden" });
-      await p.getByText("Cần kiểm tra lại", { exact: true }).waitFor();
+      await p.getByText("Đang kiểm tra lại", { exact: true }).waitFor();
       await p.screenshot({
         path: out + "/customer-dispute.png",
         fullPage: true,
@@ -386,16 +405,20 @@ try {
       );
       await p.goto(base + "/me/refunds/" + b.id);
       await p
-        .getByRole("button", { name: "Chưa nhận đủ", exact: true })
+        .getByRole("button", { name: "Xác nhận tiền hoàn", exact: true })
         .click();
       const d = p.getByRole("dialog");
-      await d.getByLabel("Đã nhận một phần").check();
-      await d.locator('input[name="amount"]').fill("40000");
+      await d.getByLabel("Mới nhận một phần").check();
+      await d.locator('input[name="received-amount"]').fill("40000");
+      await d.getByRole("button", { name: "Tiếp tục", exact: true }).click();
       await d
-        .getByRole("button", { name: "Gửi phản hồi", exact: true })
+        .getByRole("button", {
+          name: "Gửi phản hồi nhận một phần",
+          exact: true,
+        })
         .click();
       await d.waitFor({ state: "hidden" });
-      await p.getByText("Cần kiểm tra lại", { exact: true }).waitFor();
+      await p.getByText("Đang kiểm tra lại", { exact: true }).waitFor();
       await admin.goto(base + "/admin?tab=payments&request=" + b.id);
       await admin.getByText("Cần kiểm tra lại", { exact: true }).waitFor();
       assert.equal(
@@ -471,13 +494,24 @@ try {
       await admin.context().setOffline(true);
       await p.goto(base + "/me/refunds/" + c.id);
       await p
-        .getByRole("button", { name: "Đã nhận tiền", exact: true })
+        .getByRole("button", { name: "Xác nhận tiền hoàn", exact: true })
+        .click();
+      await p
+        .getByRole("dialog")
+        .getByLabel("Đã nhận đủ tiền", { exact: true })
+        .check();
+      await p
+        .getByRole("dialog")
+        .getByRole("button", { name: "Tiếp tục", exact: true })
         .click();
       await p
         .getByRole("dialog")
         .getByRole("button", { name: "Xác nhận đã nhận đủ", exact: true })
         .click();
-      await p.getByText("Khách đã nhận đủ", { exact: true }).waitFor();
+      await p
+        .getByText(/Bạn đã.*nhận đủ tiền/)
+        .first()
+        .waitFor();
       await admin.context().setOffline(false);
       await admin
         .getByText("Khách đã nhận đủ", { exact: true })
@@ -574,7 +608,7 @@ try {
       );
       assert.equal(
         await p
-          .getByRole("button", { name: "Đã nhận tiền", exact: true })
+          .getByRole("button", { name: "Xác nhận tiền hoàn", exact: true })
           .count(),
         0,
       );
@@ -637,7 +671,10 @@ try {
     await exec("DELETE FROM orders WHERE id=?", [c.orderId]);
   }
   for (const a of actors) {
-    await exec("DELETE nc FROM notification_context nc JOIN notifications n ON n.id=nc.notification_id WHERE n.user_id=?",[a.user.id]);
+    await exec(
+      "DELETE nc FROM notification_context nc JOIN notifications n ON n.id=nc.notification_id WHERE n.user_id=?",
+      [a.user.id],
+    );
     for (const t of ["sessions", "notifications", "assets"])
       await exec("DELETE FROM " + t + " WHERE user_id=?", [a.user.id]);
     await exec("DELETE FROM users WHERE id=?", [a.user.id]);

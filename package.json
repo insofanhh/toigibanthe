@@ -15,7 +15,7 @@
     "db:seed:export:admin-chef": "tsx scripts/export-admin-chef-db.ts",
     "db:seed:repair:credentials": "node scripts/repair-demo-credentials.mjs",
     "realtime": "tsx --env-file=.env.local services/realtime/server.ts",
-    "test": "tsx --test tests/domain.test.ts tests/delivery-pricing.test.ts tests/client-load-cache.test.ts tests/analytics-domain.test.ts tests/animated-number.test.ts tests/google-auth.test.ts tests/home-popups.test.ts tests/realtime-config.test.ts tests/api-response.test.ts tests/avatar-upload.test.ts tests/preorder-domain.test.ts tests/date-input.test.ts tests/page-scroll-lock.test.ts tests/refresh-task.test.ts tests/db-read-retry.test.ts tests/product-deletion.test.ts tests/toppings.test.ts tests/admin-activity.test.ts",
+    "test": "tsx --test tests/domain.test.ts tests/delivery-pricing.test.ts tests/client-load-cache.test.ts tests/analytics-domain.test.ts tests/animated-number.test.ts tests/google-auth.test.ts tests/home-popups.test.ts tests/realtime-config.test.ts tests/api-response.test.ts tests/avatar-upload.test.ts tests/preorder-domain.test.ts tests/date-input.test.ts tests/page-scroll-lock.test.ts tests/refresh-task.test.ts tests/db-read-retry.test.ts tests/product-deletion.test.ts tests/toppings.test.ts tests/admin-activity.test.ts tests/customer-refund-ui.test.ts",
     "test:toppings": "tsx --test tests/toppings.test.ts",
     "test:toppings:integration": "tsx --env-file=.env.local tests/toppings.integration.ts",
     "test:toppings:browser": "tsx --env-file=.env.local tests/toppings.browser.ts",
@@ -65,7 +65,8 @@
     "test:refunds": "tsx --env-file=.env.local tests/refund-cases.integration.ts",
     "test:refunds:browser": "tsx --env-file=.env.local tests/refund-cases.browser.ts",
     "test:admin-activity": "tsx --env-file=.env.local tests/admin-activity.integration.ts",
-    "test:admin-activity:browser": "tsx --env-file=.env.local tests/admin-activity.browser.ts"
+    "test:admin-activity:browser": "tsx --env-file=.env.local tests/admin-activity.browser.ts",
+    "test:refunds:ui:browser": "tsx --env-file=.env.local tests/customer-refunds-ui.browser.ts"
   },
   "dependencies": {
     "@vercel/blob": "^2.8.0",
