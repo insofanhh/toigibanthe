@@ -136,6 +136,7 @@ export function CustomerRefundActions({
       )}
       {mode && (
         <UserSheet
+          className="refund-sheet"
           title={
             mode === "FULL"
               ? "Xác nhận nhận tiền"
@@ -147,7 +148,7 @@ export function CustomerRefundActions({
           onClose={() => setMode("")}
         >
           <form
-            className="form"
+            className="form user-sheet-content"
             onSubmit={async (e) => {
               e.preventDefault();
               if (lock.current) return;
@@ -459,6 +460,7 @@ export function AdminRefundControls({
       </details>
       {mode && (
         <UserSheet
+          className="refund-sheet"
           title={
             mode === "HISTORY"
               ? "Lịch sử xử lý"
@@ -476,7 +478,7 @@ export function AdminRefundControls({
           onClose={() => setMode("")}
         >
           {mode === "HISTORY" ? (
-            <div className="refund-timeline">
+            <div className="user-sheet-content refund-timeline">
               {history.error ? (
                 <p className="notice error">
                   {history.error}
@@ -547,7 +549,7 @@ export function AdminRefundControls({
             </div>
           ) : (
             <form
-              className="form"
+              className="form user-sheet-content"
               onSubmit={async (e) => {
                 e.preventDefault();
                 if (locked.current) return;

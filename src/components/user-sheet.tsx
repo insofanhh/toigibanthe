@@ -8,11 +8,13 @@ export function UserSheet({
   children,
   onClose,
   busy = false,
+  className = "",
 }: {
   title: string;
   children: ReactNode;
   onClose: () => void;
   busy?: boolean;
+  className?: string;
 }) {
   const ref = useRef<HTMLDialogElement>(null),
     id = useId(),
@@ -39,7 +41,7 @@ export function UserSheet({
   return createPortal(
     <dialog
       ref={ref}
-      className="user-sheet"
+      className={["user-sheet", className].filter(Boolean).join(" ")}
       aria-labelledby={id}
       onCancel={(e) => {
         e.preventDefault();

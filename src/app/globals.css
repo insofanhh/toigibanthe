@@ -7788,5 +7788,10 @@ hr {
 .refund-list-card h2 {font-size:16px;margin:0;}
 .refund-timeline article {border-left:2px solid #d9e8de;padding:0 0 16px 14px;margin:12px 0;}
 .refund-timeline small {display:block;color:#6a7a70;margin-top:5px;}
+.user-sheet-content.refund-timeline {gap:0;overflow-wrap:anywhere;}
+.refund-sheet > .sheet-header {margin-bottom:0;}
+.user-sheet-content.refund-timeline > article {margin:0;}
+.user-sheet-content.refund-timeline > article:last-child {padding-bottom:0;}
 .customer-refunds .spread {gap:10px;flex-wrap:wrap;}
+.admin-refund-filter {margin-bottom:20px;}
 @media(max-width:480px){.refund-button-row .button {flex:1 1 130px;min-height:44px;}.refund-contacts {gap:12px;}.refund-list-card .spread strong {font-size:14px;}}

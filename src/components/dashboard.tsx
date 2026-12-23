@@ -1424,7 +1424,7 @@ export function AdminDashboard() {
             )}
             {tab === "payments" && (
               <>
-                <label className="field">
+                <label className="field admin-refund-filter">
                   <span>Lọc đối soát</span>
                   <AppSelect
                     value={refundFilter}
