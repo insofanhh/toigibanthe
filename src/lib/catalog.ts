@@ -1,3 +1,4 @@
+import { ensureRefundSchema } from "./refund-store";
 import { availableToppingMenus } from "./topping-store";
 import { ensureProductDeletionSchema } from "./product-deletion-schema";
 import { ensureAutomaticDeliverySlots } from "./automatic-delivery";
@@ -26,6 +27,7 @@ import {
 } from "./domain";
 
 export async function nearbyMapChefs(location: Location): Promise<ChefMapFeed> {
+  await ensureRefundSchema();
   await ensureProductDeletionSchema();
   await ensurePreorderSchema();
   await ensureAutomaticDeliverySlots();
@@ -91,6 +93,7 @@ export async function feed(
   } = {},
   at = new Date(),
 ): Promise<Feed> {
+  await ensureRefundSchema();
   await ensureProductDeletionSchema();
   await ensurePreorderSchema();
   await ensureAutomaticDeliverySlots();
@@ -334,6 +337,7 @@ export async function feed(
 
 /** IDs only. Check every saved product independently of catalog pages. */
 export async function availableFavoriteIds(userId: string, location: Location) {
+  await ensureRefundSchema();
   await ensureProductDeletionSchema();
   await ensurePreorderSchema();
   await ensureAutomaticDeliverySlots();

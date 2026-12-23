@@ -6,6 +6,7 @@ import { jwtVerify } from "jose";
 import { rows, exec, sqlDate, pool } from "../../src/lib/db";
 import { expireOrders } from "../../src/lib/orders";
 import { processDeliveryReminders } from "../../src/lib/delivery-reminders";
+import { processRefundReminders } from "../../src/lib/refund-reminders";
 import { processKitchenReminders } from "../../src/lib/kitchen-reminders";
 import { randomUUID } from "node:crypto";
 import { processBroadcasts } from "../../src/lib/jobs";
@@ -161,6 +162,9 @@ const jobs = setInterval(async () => {
     await processPreorderReminders();
     if (Date.now() >= nextKitchenCheck) {
       nextKitchenCheck = Date.now() + 30_000;
+      await processRefundReminders().catch(() =>
+        console.error("Refund reminders failed"),
+      );
       await processKitchenReminders().catch(() =>
         console.error("Kitchen reminders failed"),
       );

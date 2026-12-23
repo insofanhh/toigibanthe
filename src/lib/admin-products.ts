@@ -170,8 +170,9 @@ async function loadFacts(f: ProductFilter, now: Date) {
     rows<R>(
       productLedger +
         ` SELECT l.product_id,COUNT(DISTINCT CASE WHEN e.status='OPEN' THEN l.id END) refund_open,COUNT(DISTINCT CASE WHEN e.status='REVIEW' THEN l.id END) refund_review,
-      MIN(CASE WHEN e.status='OPEN' THEN COALESCE(d.reviewed_at,e.created_at) END) oldest_refund_open_at,MIN(CASE WHEN e.status='REVIEW' THEN COALESCE(d.submitted_at,e.created_at) END) oldest_refund_review_at
-      FROM product_orders l JOIN payment_exceptions e ON e.order_id=l.id LEFT JOIN payment_request_details d ON d.exception_id=e.id WHERE e.status IN ('OPEN','REVIEW') AND (e.actor_id<>l.user_id OR d.exception_id IS NOT NULL) AND (?='' OR l.meal_id=?) GROUP BY l.product_id`,
+      MIN(CASE WHEN e.status='OPEN' THEN COALESCE(d.reviewed_at,e.created_at) END) oldest_refund_open_at,MIN(CASE WHEN e.status='REVIEW' THEN COALESCE(d.submitted_at,e.created_at) END) oldest_refund_review_at,
+      MIN(rf.due_at) first_due_at, MIN(CASE WHEN rf.due_at IS NULL THEN COALESCE(IF(e.status='OPEN',d.reviewed_at,d.submitted_at),e.created_at) END) untracked_since
+      FROM product_orders l JOIN payment_exceptions e ON e.order_id=l.id LEFT JOIN refund_followups rf ON rf.exception_id=e.id LEFT JOIN payment_request_details d ON d.exception_id=e.id WHERE e.status IN ('OPEN','REVIEW') AND (e.actor_id<>l.user_id OR d.exception_id IS NOT NULL) AND (?='' OR l.meal_id=?) GROUP BY l.product_id`,
       [f.meal, f.meal],
     ),
     rows<R>(
@@ -271,13 +272,14 @@ async function loadFacts(f: ProductFilter, now: Date) {
     p.price_max = valid.length
       ? Math.max(...valid.map((m: R) => m.current_price))
       : null;
-    p.refund_overdue = [
-      p.oldest_refund_open_at,
-      p.oldest_refund_review_at,
-    ].filter(
-      (d) =>
-        d && now.getTime() - parseUTC(d).getTime() > sla.refundHours * 3600000,
-    ).length;
+    p.refund_overdue = Number(
+      Boolean(
+        (p.first_due_at && parseUTC(p.first_due_at) <= now) ||
+        (p.untracked_since &&
+          now.getTime() - parseUTC(p.untracked_since).getTime() >=
+            sla.refundHours * 3600000),
+      ),
+    );
     p.alerts = productAlerts(p, now, thresholds);
     return p;
   });

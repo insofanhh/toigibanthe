@@ -19,6 +19,12 @@ export type PaymentRequest = {
   note: string;
   status: string;
   created_at: string;
+  due_at?: string | null;
+  help_at?: string | null;
+  escalated_at?: string | null;
+  mandatory?: number;
+  overdue?: number;
+  held?: number;
   contact_phone: string;
   resolution_note?: string;
   evidence_asset_id?: string;
@@ -29,14 +35,114 @@ export type PaymentRequest = {
   reviewed_at?: string;
 };
 
+export function RefundDeadline({
+  value,
+  role,
+}: {
+  value: PaymentRequest;
+  role: "admin" | "chef" | "customer";
+}) {
+  if (!value.due_at) return null;
+  const review = value.status === "REVIEW";
+  const heading = review
+    ? "Admin duyệt"
+    : value.mandatory
+      ? "Bếp hoàn tiền"
+      : "Bếp phản hồi";
+  const when = parseUTC(value.due_at).toLocaleString("vi-VN", {
+    hour: "2-digit",
+    minute: "2-digit",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    timeZone: "Asia/Ho_Chi_Minh",
+  });
+  return (
+    <div
+      className={
+        "refund-deadline" +
+        (value.held || value.overdue || value.help_at ? " urgent" : "")
+      }
+    >
+      <strong>
+        {heading} · {value.overdue ? "Quá hạn từ" : "Hạn"} {when}
+      </strong>
+      {!!value.held && (
+        <span>
+          {role === "customer"
+            ? "Bếp đang tạm ngừng nhận đơn mới."
+            : "Đang ngừng nhận đơn mới đến khi Admin duyệt hết các khoản hoàn quá hạn."}
+        </span>
+      )}
+      {role === "chef" && !review && !!value.mandatory && !value.held && (
+        <span>
+          Hoàn tiền và gửi bằng chứng trước hạn để tiếp tục nhận đơn mới.
+        </span>
+      )}
+      {role === "admin" && !!value.help_at && (
+        <span>Khách báo chưa nhận tiền. Hãy liên hệ trước khi duyệt.</span>
+      )}
+      {role === "customer" && !!(value.help_at || value.escalated_at) && (
+        <span>Đã báo Admin hỗ trợ. Bạn không cần gửi lại yêu cầu.</span>
+      )}
+    </div>
+  );
+}
+
+function RefundHelp({
+  orderId,
+  onChange,
+}: {
+  orderId: string;
+  onChange: () => void;
+}) {
+  const { toast } = useApp();
+  const [busy, setBusy] = useState(false);
+  const [sent, setSent] = useState(false);
+  return (
+    <button
+      type="button"
+      className="text-button"
+      disabled={busy || sent}
+      onClick={async () => {
+        if (
+          !window.confirm(
+            "Bạn chưa nhận được tiền hoàn? Admin sẽ nhận thông báo để liên hệ và kiểm tra đơn này.",
+          )
+        )
+          return;
+        setBusy(true);
+        try {
+          await post("orders/" + orderId + "/refund-help", {});
+          setSent(true);
+          toast("Đã báo Admin hỗ trợ.");
+          onChange();
+        } catch (e) {
+          toast((e as Error).message);
+        } finally {
+          setBusy(false);
+        }
+      }}
+    >
+      {sent
+        ? "Đã báo Admin"
+        : busy
+          ? "Đang gửi…"
+          : "Chưa nhận tiền? Nhờ Admin hỗ trợ"}
+    </button>
+  );
+}
+
 export function PaymentRequestEvidence({ value }: { value: PaymentRequest }) {
   if (!value.evidence_asset_id) return null;
   return (
     <div className="payment-request-evidence">
       <p className="small">
         {value.resolution_type === "REFUNDED"
-          ? "Bếp đã hoàn tiền"
-          : "Bếp đã giải quyết"}
+          ? value.status === "REFUNDED"
+            ? "Đã duyệt bằng chứng hoàn tiền"
+            : "Bằng chứng hoàn tiền do bếp gửi"
+          : "Bằng chứng đối soát do bếp gửi"}
       </p>
       <p className="payment-request-note">{value.resolution_note}</p>
       <a
@@ -220,7 +326,9 @@ function ResolutionForm({
           defaultValue={value.kind === "REFUND" ? "REFUNDED" : "RESOLVED"}
           disabled={busy}
         >
-          <option value="RESOLVED">Đã giải quyết đối soát</option>
+          {!value.mandatory && (
+            <option value="RESOLVED">Đã giải quyết đối soát</option>
+          )}
           <option value="REFUNDED">Đã hoàn tiền cho khách</option>
         </AppSelect>
       </label>
@@ -304,7 +412,16 @@ export function PaymentRequestList({
                 {PAYMENT_REQUEST_STATUSES[value.status] || value.status}
               </span>
             </div>
-            {!isChef && (
+            <RefundDeadline value={value} role={isChef ? "chef" : "customer"} />
+            {!isChef &&
+              value.due_at &&
+              !value.help_at &&
+              !value.escalated_at &&
+              (value.kind === "REFUND" ||
+                value.resolution_type === "REFUNDED") && (
+                <RefundHelp orderId={orderId} onChange={onChange} />
+              )}
+            {!isChef && !value.due_at && (
               <p className="muted small">
                 {value.status === "OPEN"
                   ? "Đã gửi yêu cầu. Vui lòng chờ bếp xử lý."
@@ -412,7 +529,10 @@ export function AdminPaymentRequestReview({
           type="submit"
           name="decision"
           value="APPROVE"
-          disabled={busy}
+          disabled={
+            busy ||
+            Boolean(value.mandatory && value.resolution_type !== "REFUNDED")
+          }
         >
           Duyệt giải quyết
         </button>

@@ -115,7 +115,7 @@ async function context(f: OrderReportFilter, now: Date, id?: string) {
  l.payment_status IN ('PARTIAL','PAYMENT_REVIEW','REFUND_PENDING') OR l.invalid_transactions>0 AND l.open_requests>0 money_issue,
  l.extra_transactions>0 AND l.open_requests>0 late_money,
  l.status='PLACED' AND l.expires_at<DATE_SUB(${when},INTERVAL ${t.expiryGraceMinutes} MINUTE) expiry_pending,
- l.oldest_request_at<DATE_SUB(${when},INTERVAL ${sla.refundHours} HOUR) refund_overdue,
+ COALESCE(l.first_due_at<=${when},0) OR COALESCE(l.untracked_since<=DATE_SUB(${when},INTERVAL ${sla.refundHours} HOUR),0) refund_overdue,
  (l.status IN ${ACTIVE} AND (l.stage_at IS NULL OR l.stage_at>${when})) OR l.chef_name IS NULL OR l.item_quantity=0 OR l.item_gross<>l.subtotal OR l.total<>l.subtotal-l.discount+l.delivery_fee OR l.subtotal<l.discount OR l.paid_at<l.created_at OR l.accepted_at<l.paid_at OR l.preparing_at<l.accepted_at OR l.delivering_at<l.preparing_at OR l.delivered_at<l.delivering_at OR l.completed_at<l.delivered_at OR l.status NOT IN ('PLACED','PAID','ACCEPTED','PREPARING','DELIVERING','DELIVERED','COMPLETED','CANCELLED','REJECTED','EXPIRED') data_issue
  FROM ledger l LEFT JOIN order_delivery d ON d.order_id=l.id), reported AS (SELECT f.*,COALESCE(late_accept,0) OR COALESCE(long_stage,0) OR COALESCE(money_issue,0) OR COALESCE(late_money,0) OR open_requests>0 OR COALESCE(expiry_pending,0) OR COALESCE(refund_overdue,0) OR COALESCE(data_issue,0) attention,
  CASE WHEN refund_overdue OR late_money THEN 0 WHEN late_accept OR money_issue THEN 1 WHEN long_stage OR open_requests>0 OR expiry_pending THEN 2 ELSE 3 END priority FROM flagged f)`;

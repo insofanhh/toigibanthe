@@ -1,4 +1,8 @@
 import { timingSafeEqual, randomUUID } from "node:crypto";
+import {
+  createCancellationRefundRequest,
+  ensurePaymentRequestSchema,
+} from "./payment-request-store";
 import { analyticsLive } from "./analytics";
 import { z } from "zod";
 import { exec, rows, transaction, sqlDate } from "./db";
@@ -79,6 +83,7 @@ export async function receiveSePay(chefId: string, request: Request) {
   const bankBin = sepayBankBin(b.gateway);
   if (b.transferType !== "in" || !bankBin)
     return { success: true, result: "IGNORED" };
+  await ensurePaymentRequestSchema();
   return transaction(async (db) => {
     const current = (
       await rows<any>(
@@ -263,6 +268,35 @@ export async function receiveSePay(chefId: string, request: Request) {
         [sqlDate(), order.id],
         db,
       );
+      // A first verified credit after cancellation also needs a customer-visible refund.
+      // Further credits remain separate bank exceptions and must not reset the original deadline.
+      if (
+        ["CANCELLED", "REJECTED"].includes(order.status) &&
+        !(
+          await rows(
+            "SELECT exception_id FROM payment_request_details WHERE order_id=? FOR UPDATE",
+            [order.id],
+            db,
+          )
+        ).length
+      ) {
+        await createCancellationRefundRequest(
+          db,
+          { ...order, received_amount: b.transferAmount },
+          "Tiền đến sau khi hủy đơn · SePay #" + b.id,
+          "system:sepay",
+        );
+        await notify(
+          db,
+          order.user_id,
+          "order",
+          "Đã ghi nhận tiền đến sau khi hủy",
+          `Đơn #${order.code} đã chuyển sang chờ bếp hoàn tiền.`,
+          "/orders/" + order.id,
+          { eventType: "REFUND_REQUEST" },
+        );
+        return result("LATE");
+      }
       await exception(
         "LATE",
         "Đã nhận tiền cho đơn đã hết hạn, hủy hoặc kết thúc. Cần đối soát/hoàn tiền.",

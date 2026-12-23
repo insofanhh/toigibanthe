@@ -5,6 +5,7 @@ import { AppError } from "./http";
 import { type Actor, serviceDate } from "./domain";
 import { nextServiceDate } from "./preorder-domain";
 import { ensureToppingSchema } from "./topping-schema";
+import { ensureRefundSchema } from "./refund-store";
 import { ensureProductDeletionSchema } from "./product-deletion-schema";
 import { assertProductNotDeleted, lockProductChef } from "./product-deletions";
 import { catalogChanged, preorderSettings } from "./preorders";
@@ -178,6 +179,7 @@ export async function menuToppings(ids: string[], db?: DB) {
   return map;
 }
 export async function publicToppings(menuId: string) {
+  await ensureRefundSchema();
   await Promise.all([ensureProductDeletionSchema(), ensureToppingSchema()]);
   const scope = catalogScope(
     "all",

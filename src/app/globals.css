@@ -5146,6 +5146,31 @@ hr {
 .dashboard-heading > .button {
   margin-left: auto;
 }
+.refund-deadline {
+  display: grid;
+  gap: 4px;
+  margin: 10px 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #edf6f0;
+  color: #185d46;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.refund-deadline.urgent {
+  background: #fff2e8;
+  color: #904111;
+}
+.refund-contacts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+.refund-contacts a {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+}
 .payment-requests > .muted {
   margin-top: 12px;
 }

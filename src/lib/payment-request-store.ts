@@ -1,3 +1,4 @@
+import { ensureRefundSchema, startFollowup } from "./refund-store";
 import { randomUUID } from "node:crypto";
 import { exec, rows, sqlDate, type DB } from "./db";
 import { AppError } from "./http";
@@ -19,6 +20,7 @@ export async function ensurePaymentRequestSchema(includeBackfill = true) {
       throw e;
     });
   await ready;
+  await ensureRefundSchema();
   if (includeBackfill) {
     if (!backfilled)
       backfilled = backfillPaymentRequests().catch((e) => {
@@ -67,6 +69,9 @@ type RefundOrder = {
   code: string;
   user_id: string;
   chef_user_id: string;
+  chef_id: string;
+  payment_confirmed_at?: string | null;
+  payment_status: string;
   received_amount: number;
   total: number;
   phone: string;
@@ -88,7 +93,7 @@ export async function createCancellationRefundRequest(
   const phone = [profile?.phone, order.phone]
     .map((s) => (s || "").replace(/[\s().-]/g, ""))
     .find((s) => /^(\+84|0)[0-9]{9,10}$/.test(s));
-  if (!phone)
+  if (!phone && actorId !== "system:sepay")
     throw new AppError(
       "Bổ sung số điện thoại trong hồ sơ để bếp liên hệ hoàn tiền.",
     );
@@ -111,7 +116,7 @@ export async function createCancellationRefundRequest(
     await exec(
       `UPDATE payment_request_details SET contact_phone=?,resolution_note=NULL,evidence_asset_id=NULL,
       resolution_type=NULL,submitted_at=NULL,review_note=NULL,reviewed_at=NULL,reviewed_by=NULL WHERE exception_id=?`,
-      [phone, id],
+      [phone || "", id],
       db,
     );
   } else {
@@ -122,10 +127,16 @@ export async function createCancellationRefundRequest(
     );
     await exec(
       "INSERT INTO payment_request_details (exception_id,order_id,contact_phone) VALUES (?,?,?)",
-      [id, order.id, phone],
+      [id, order.id, phone || ""],
       db,
     );
   }
+  const verified = Boolean(
+    order.payment_confirmed_at ||
+    Number(order.received_amount) > 0 ||
+    ["PAID_AUTO", "PAID_MANUAL"].includes(order.payment_status),
+  );
+  await startFollowup(db, id, order.chef_id, verified);
   await notify(
     db,
     order.chef_user_id,

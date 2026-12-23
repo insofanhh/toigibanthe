@@ -61,6 +61,7 @@ import { SePaySettings } from "./sepay-settings";
 import { AdminHomePopups, MealCutoffSettings } from "./admin-home-popups";
 import {
   PaymentRequestEvidence,
+  RefundDeadline,
   AdminPaymentRequestReview,
 } from "./payment-requests";
 import type { ResolvedLocation } from "@/lib/location-client";
@@ -1459,6 +1460,33 @@ export function AdminDashboard() {
                       </Link>
                       {e.customer_request_id && (
                         <>
+                          <RefundDeadline role="admin" value={e} />
+                          {e.due_at && (
+                            <div className="refund-contacts">
+                              {e.chef_phone && (
+                                <a
+                                  className="text-button"
+                                  href={
+                                    "tel:" +
+                                    e.chef_phone.replace(/[^+0-9]/g, "")
+                                  }
+                                >
+                                  Gọi bếp
+                                </a>
+                              )}
+                              {e.contact_phone && (
+                                <a
+                                  className="text-button"
+                                  href={
+                                    "tel:" +
+                                    e.contact_phone.replace(/[^+0-9]/g, "")
+                                  }
+                                >
+                                  Gọi khách
+                                </a>
+                              )}
+                            </div>
+                          )}
                           <PaymentRequestEvidence value={e} />
                           {e.review_note && (
                             <Notice>Hệ thống: {e.review_note}</Notice>

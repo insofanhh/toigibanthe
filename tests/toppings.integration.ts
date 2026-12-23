@@ -2,6 +2,19 @@ import {
   deleteChefProduct,
   cartAvailability,
 } from "../src/lib/product-deletions";
+import {
+  processRefundReminders,
+  requestRefundHelp,
+} from "../src/lib/refund-reminders";
+import { refundHold } from "../src/lib/refund-store";
+import {
+  submitPaymentResolution,
+  reviewPaymentException,
+  listAdminPaymentExceptions,
+  listPaymentRequests,
+  submitPaymentRequest,
+} from "../src/lib/payment-requests";
+import { feed, nearbyMapChefs } from "../src/lib/catalog";
 import { ensureProductDeletionSchema } from "../src/lib/product-deletion-schema";
 import { chefOverview, saveProduct } from "../src/lib/manage";
 import { adminOrderDetail } from "../src/lib/admin-orders";
@@ -458,6 +471,160 @@ try {
     qs.total,
   );
   assert.equal(await stock(), 2);
+  // Exercise the same paid, cancelled order through its refund lifecycle.
+  const admin: Actor = {
+    ...otherOwner,
+    id: randomUUID(),
+    role: "admin",
+    email: randomUUID() + "@qa.invalid",
+  };
+  await exec(
+    "INSERT INTO users (id,name,email,phone,password_hash,role,created_at) VALUES (?,?,?,?,?,?,?)",
+    [
+      admin.id,
+      admin.name,
+      admin.email,
+      admin.phone,
+      "fixture",
+      admin.role,
+      sqlDate(),
+    ],
+  );
+  const evidenceAssetId = randomUUID();
+  await exec("INSERT INTO assets VALUES (?,?,?,?,?,?,?,?)", [
+    evidenceAssetId,
+    owner.id,
+    "document",
+    "/qa",
+    "qa",
+    "image/webp",
+    "proof.webp",
+    sqlDate(),
+  ]);
+  // Recreate an existing paid cancellation from before migration 022.
+  const followupMigration = await readFile(
+    new URL("../database/022_refund_followups.sql", import.meta.url),
+    "utf8",
+  );
+  const [originalRequest] = await listPaymentRequests(cancel.id);
+  assert.equal(originalRequest.mandatory, 1);
+  await exec("DELETE FROM refund_followups WHERE exception_id=?", [
+    originalRequest.id,
+  ]);
+  await exec(
+    "INSERT INTO platform_settings VALUES ('analytics_sla',?) ON DUPLICATE KEY UPDATE value=VALUES(value)",
+    [JSON.stringify({ acceptMinutes: 10, profileHours: 48, refundHours: 2 })],
+  );
+  await setup.query(followupMigration);
+  const [restored] = await listPaymentRequests(cancel.id);
+  assert.equal(restored.mandatory, 1);
+  const [timing] = await rows<{ minutes: number }>(
+    "SELECT TIMESTAMPDIFF(MINUTE,e.created_at,f.due_at) minutes FROM refund_followups f JOIN payment_exceptions e ON e.id=f.exception_id WHERE e.id=?",
+    [restored.id],
+  );
+  assert.equal(timing.minutes, 120);
+  await exec("DELETE FROM platform_settings WHERE id='analytics_sla'");
+  await setup.query(followupMigration);
+  const [req] = await listPaymentRequests(cancel.id);
+  assert.equal(req.due_at, restored.due_at);
+  assert.equal(req.mandatory, 1);
+  assert.ok(req.due_at);
+  const proof = {
+    requestId: req.id,
+    note: "Đã chuyển lại cho khách",
+    resolution: "REFUNDED",
+    evidenceAssetId,
+  };
+  const approve = { action: "APPROVE", note: "Đã kiểm tra biên lai" };
+  const reject = { action: "REJECT", note: "Cần bổ sung biên lai" };
+  await assert.rejects(requestRefundHelp(otherOwner, cancel.id));
+  await Promise.all([
+    requestRefundHelp(buyer, cancel.id),
+    requestRefundHelp(buyer, cancel.id),
+  ]);
+  const countEvent = async (event: string) =>
+    (
+      await rows<{ n: number }>(
+        "SELECT COUNT(*) n FROM notification_context WHERE order_id=? AND event_type=?",
+        [cancel.id, event],
+      )
+    )[0].n;
+  assert.equal(await countEvent("REFUND_HELP"), 1);
+  assert.equal(await refundHold(chefId), false);
+  await assert.rejects(
+    submitPaymentResolution(owner, cancel.id, {
+      ...proof,
+      resolution: "RESOLVED",
+    }),
+    /bằng chứng hoàn tiền/,
+  );
+  await assert.rejects(reviewPaymentException(admin, String(req.id), approve));
+  await exec(
+    "UPDATE refund_followups SET remind_at=UTC_TIMESTAMP(3) WHERE exception_id=?",
+    [req.id],
+  );
+  await Promise.all([processRefundReminders(), processRefundReminders()]);
+  assert.equal(await countEvent("REFUND_REMINDER"), 1);
+  // A valid submission before deadline must not penalize the chef for admin delay.
+  await submitPaymentResolution(owner, cancel.id, proof);
+  await exec(
+    "UPDATE refund_followups SET due_at=UTC_TIMESTAMP(3) WHERE exception_id=?",
+    [req.id],
+  );
+  await processRefundReminders();
+  assert.equal(await countEvent("REFUND_REVIEW_OVERDUE"), 1);
+  assert.equal(await refundHold(chefId), false);
+  await reviewPaymentException(admin, String(req.id), reject);
+  assert.equal(await refundHold(chefId), false);
+  const late = await make();
+  await transition(buyer, late.id, "CANCELLED", "Đổi địa chỉ nhận hàng");
+  assert.equal((await listPaymentRequests(late.id)).length, 0);
+  assert.equal((await payment(late.id, qs.total)).result, "LATE");
+  const [second] = await listPaymentRequests(late.id);
+  assert.equal(second.mandatory, 1);
+  assert.equal(second.amount, qs.total);
+  assert.ok((await feed(input, { chefId })).dishes.length);
+  await exec(
+    "UPDATE refund_followups SET block_at=UTC_TIMESTAMP(3),due_at=UTC_TIMESTAMP(3) WHERE chef_id=? AND mandatory=1",
+    [chefId],
+  );
+  // No scheduled worker needed to enforce an expired deadline.
+  assert.equal((await chefOverview(owner)).refundHold, true);
+  assert.equal(await refundHold(otherChef), false);
+  assert.equal((await feed(input, { chefId })).dishes.length, 0);
+  assert.ok(!(await nearbyMapChefs(input)).chefs.some((c) => c.id === chefId));
+  await assert.rejects(quote(single), /tạm ngừng/);
+  await assert.rejects(quote(preInput), /tạm ngừng/);
+  await assert.rejects(make(), /tạm ngừng/);
+  assert.equal((await createOrder(buyer, order)).id, first.id);
+  assert.equal(await stock(), 2);
+  await Promise.all([processRefundReminders(), processRefundReminders()]);
+  assert.equal(await countEvent("REFUND_ESCALATED"), 2); // one per stage
+  assert.equal(await countEvent("REFUND_OVERDUE"), 2); // chef and admin
+  assert.equal((await listAdminPaymentExceptions())[0].held, 1);
+  await submitPaymentResolution(owner, cancel.id, proof);
+  assert.equal(await refundHold(chefId), true);
+  await reviewPaymentException(admin, String(req.id), reject);
+  assert.equal(await refundHold(chefId), true);
+  await submitPaymentResolution(owner, cancel.id, proof);
+  await reviewPaymentException(admin, String(req.id), approve);
+  assert.equal(
+    (await getOrder(cancel.id, buyer)).payment_status,
+    "REFUNDED_MANUAL",
+  );
+  assert.equal(await refundHold(chefId), true);
+  await submitPaymentResolution(owner, late.id, {
+    ...proof,
+    requestId: second.id,
+  });
+  await reviewPaymentException(admin, String(second.id), approve);
+  assert.equal(await refundHold(chefId), false);
+  await assert.rejects(requestRefundHelp(buyer, cancel.id));
+  assert.equal(await processRefundReminders(), 0);
+  assert.ok((await feed(input, { chefId })).dishes.length);
+  console.log(
+    "PASS refund enforcement, reminders, escalation, late payment, proof review, multiple holds and reopening.",
+  );
   const awaiting = await make();
   const pre = { ...preInput, items: [{ ...custom, menuId: preMenu.id }] };
   const pq = await quote(pre);
@@ -482,6 +649,21 @@ try {
   for (const state of ["PREPARING", "DELIVERING", "DELIVERED"])
     await transition(owner, first.id, state);
   await transition(buyer, first.id, "COMPLETED");
+  await submitPaymentRequest(buyer, first.id, {
+    kind: "REFUND",
+    amount: 100000,
+    note: "Kiểm tra giao dịch",
+    phone: buyer.phone,
+  });
+  await exec(
+    "UPDATE refund_followups SET due_at=UTC_TIMESTAMP(3) WHERE mandatory=0",
+  );
+  await processRefundReminders();
+  assert.equal(
+    await refundHold(chefId),
+    false,
+    "An unverified claim cannot block a chef",
+  );
   const again = await getReorderOptions(buyer, first.id, input);
   assert.equal(again.options.length, 2);
   assert.equal(

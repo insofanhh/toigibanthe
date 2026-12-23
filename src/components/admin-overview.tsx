@@ -2292,7 +2292,8 @@ export function AdminOverview({
                       defaultValue={o?.sla.profileHours || 48}
                     />
                   </Field>
-                  <Field label="Mỗi giai đoạn đối soát chờ quá (giờ)">
+                  <p className="muted small">Áp dụng cho từng bước của yêu cầu mới. Bếp quá hạn hoàn tiền đơn đã hủy và đã nhận tiền sẽ tạm ngừng nhận đơn mới đến khi được duyệt.</p>
+                  <Field label="Hạn xử lý mỗi bước đối soát (giờ)">
                     <input
                       name="refundHours"
                       type="number"

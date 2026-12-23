@@ -133,6 +133,10 @@ import {
 import { cutoffAt, serviceDate } from "@/lib/domain";
 import { goong } from "@/lib/goong";
 import { queueBroadcast, processBroadcasts } from "@/lib/jobs";
+import {
+  processRefundReminders,
+  requestRefundHelp,
+} from "@/lib/refund-reminders";
 import { processDeliveryReminders } from "@/lib/delivery-reminders";
 import {
   checkKitchenResponse,
@@ -758,6 +762,8 @@ async function dispatch(req: Request) {
         .parse(await req.json());
       return transition(user, action, b.action, b.note);
     }
+    if (action && id === "refund-help" && method === "POST")
+      return requestRefundHelp(user, action);
     if (action && id === "exception" && method === "POST") {
       return submitPaymentRequest(user, action, await req.json());
     }
@@ -813,10 +819,23 @@ async function dispatch(req: Request) {
         );
         if (alert) order.kitchen_alert = alert;
       }
+      let paymentRequests = await listPaymentRequests(action);
+      if (
+        paymentRequests.some(
+          (r) =>
+            !r.escalated_at &&
+            (r.overdue || (r.remind_at && r.remind_at <= sqlDate())),
+        )
+      ) {
+        const sent = await processRefundReminders(new Date(), action).catch(
+          () => console.error("Refund reminder failed"),
+        );
+        if (sent) paymentRequests = await listPaymentRequests(action);
+      }
       return {
         order,
         deliveryPricing: await savedDeliveryPricing(action),
-        paymentRequests: await listPaymentRequests(action),
+        paymentRequests,
         items: await withToppings(
           await rows<any>("SELECT * FROM order_items WHERE order_id=?", [
             action,
@@ -1518,6 +1537,7 @@ async function dispatch(req: Request) {
     await processPreorderReminders();
     const deliveryReminders = await processDeliveryReminders();
     const kitchenReminders = await processKitchenReminders();
+    const refundReminders = await processRefundReminders();
     await processBroadcasts();
     await processPushQueue();
     await exec("DELETE FROM sessions WHERE expires_at<?", [sqlDate()]);
@@ -1530,7 +1550,7 @@ async function dispatch(req: Request) {
     await exec(
       "DELETE FROM outbox_receipts WHERE created_at<DATE_SUB(UTC_TIMESTAMP(),INTERVAL 7 DAY)",
     );
-    return { ok: true, deliveryReminders, kitchenReminders };
+    return { ok: true, deliveryReminders, kitchenReminders, refundReminders };
   }
   throw new AppError("Không tìm thấy chức năng.", 404);
 }

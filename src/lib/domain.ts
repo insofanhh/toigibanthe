@@ -95,7 +95,7 @@ export const PAYMENT_REQUEST_STATUSES: Record<string, string> = {
   OPEN: "Chờ xử lý",
   REVIEW: "Chờ hệ thống",
   RESOLVED: "Đã xử lý",
-  REFUNDED: "Đã xử lý",
+  REFUNDED: "Đã hoàn tiền",
 };
 export function parseUTC(value: string) {
   return new Date(value.includes("T") ? value : value.replace(" ", "T") + "Z");

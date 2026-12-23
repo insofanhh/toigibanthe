@@ -398,22 +398,28 @@ export function ChefWorkspace() {
     );
   const c = data.chef,
     session = data.session;
-  const kitchenTitle = session?.is_open
-    ? "Bếp đang mở"
-    : session?.accepting_preorders
-      ? "Đang nhận đặt trước"
-      : session?.next_open
-        ? "Mở lúc " + deliveryTime(session.next_open)
-        : "Bếp đang đóng";
+  const held =
+    work.data?.refunds && (tab === "overview" || tab === "orders")
+      ? work.data.refunds.some((r: { held: number }) => r.held)
+      : data.refundHold;
+  const kitchenTitle = held
+    ? "Tạm ngừng nhận đơn"
+    : session?.is_open
+      ? "Bếp đang mở"
+      : session?.accepting_preorders
+        ? "Đang nhận đặt trước"
+        : session?.next_open
+          ? "Mở lúc " + deliveryTime(session.next_open)
+          : "Bếp đang đóng";
   const kitchen = (
     <div className="chef-kitchen-line">
       <span className="chef-kitchen-status">
-        <i data-open={Boolean(session?.is_open)} />
+        <i data-open={Boolean(!held && session?.is_open)} />
         {kitchenTitle}
       </span>
       <Button
         secondary
-        disabled={busy || !menuReady}
+        disabled={busy || !menuReady || (held && !session?.is_open)}
         onClick={() => {
           if (
             session?.is_open &&
@@ -479,6 +485,15 @@ export function ChefWorkspace() {
           </Link>
         ) : null}
       </header>
+      {held && (
+        <Notice error>
+          Bếp tạm ngừng nhận đơn mới do quá hạn hoàn tiền. Đơn đã nhận vẫn cần
+          xử lý. Bếp có thể nhận đơn mới khi Admin duyệt hết các khoản quá hạn.{" "}
+          <Link className="text-button" href="/chef?tab=orders&filter=refunds">
+            Xem yêu cầu
+          </Link>
+        </Notice>
+      )}
       {main.error && (
         <Notice error>
           Chưa đồng bộ được dữ liệu mới.{" "}
@@ -494,7 +509,7 @@ export function ChefWorkspace() {
         <>
           <div className="chef-kitchen-line">
             <span className="chef-kitchen-status">
-              <i data-open={Boolean(session?.is_open)} />
+              <i data-open={Boolean(!held && session?.is_open)} />
               {kitchenTitle}
             </span>
             <Link className="text-button" href="/chef?tab=menu">

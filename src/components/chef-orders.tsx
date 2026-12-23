@@ -93,6 +93,7 @@ export function useChefWork(enabled = true) {
 }
 export function ChefRefundAlert({ data }: { data: any }) {
   if (!data?.refunds?.length) return null;
+  const held = data.refunds.filter((r: { held: number }) => r.held).length;
   const open = data.refunds.filter((r: any) => r.status === "OPEN").length;
   return (
     <Link
@@ -103,7 +104,13 @@ export function ChefRefundAlert({ data }: { data: any }) {
       <TriangleAlert size={18} />
       <span>
         <b>{data.refunds.length} yêu cầu đối soát / hoàn tiền</b>
-        <small>{open ? open + " chờ bếp xử lý" : "Chờ hệ thống duyệt"}</small>
+        <small>
+          {held
+            ? held + " khoản quá hạn cần được duyệt"
+            : open
+              ? open + " chờ bếp xử lý"
+              : "Chờ hệ thống duyệt"}
+        </small>
       </span>
       <ChevronRight size={17} />
     </Link>

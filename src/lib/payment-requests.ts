@@ -1,3 +1,10 @@
+import {
+  startFollowup,
+  changeFollowup,
+  followupForUpdate,
+  FOLLOWUP_FIELDS,
+} from "./refund-store";
+import { catalogChanged } from "./preorders";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { exec, rows, transaction, sqlDate, type DB } from "./db";
@@ -14,11 +21,18 @@ export {
 
 export async function listPaymentRequests(orderId: string) {
   await ensurePaymentRequestSchema();
-  return rows(
+  return rows<
+    {
+      remind_at: string | null;
+      overdue: number;
+      escalated_at: string | null;
+    } & Record<string, unknown>
+  >(
     `SELECT e.id,e.kind,e.amount,e.note,e.status,e.created_at,d.contact_phone,
     d.resolution_note,d.evidence_asset_id,d.resolution_type,d.submitted_at,d.review_note,d.reviewed_at,
-    a.original_name evidence_name
+    a.original_name evidence_name,${FOLLOWUP_FIELDS}
     FROM payment_request_details d JOIN payment_exceptions e ON e.id=d.exception_id
+    LEFT JOIN refund_followups f ON f.exception_id=e.id
     LEFT JOIN assets a ON a.id=d.evidence_asset_id WHERE d.order_id=?`,
     [orderId],
   );
@@ -26,15 +40,18 @@ export async function listPaymentRequests(orderId: string) {
 
 export async function listAdminPaymentExceptions() {
   await ensurePaymentRequestSchema();
-  return rows(`SELECT e.*,o.code,o.chef_id,c.name chef_name,u.name customer_name,
+  return rows(`SELECT e.*,o.code,o.chef_id,c.name chef_name,u.name customer_name,cu.phone chef_phone,${FOLLOWUP_FIELDS},
     d.exception_id customer_request_id,d.contact_phone,d.resolution_note,d.evidence_asset_id,
     d.resolution_type,d.submitted_at,d.review_note,d.reviewed_at,a.original_name evidence_name
     FROM payment_exceptions e JOIN orders o ON o.id=e.order_id
     LEFT JOIN chefs c ON c.id=o.chef_id LEFT JOIN users u ON u.id=o.user_id
+    LEFT JOIN users cu ON cu.id=c.user_id
+    LEFT JOIN refund_followups f ON f.exception_id=e.id
     LEFT JOIN payment_request_details d ON d.exception_id=e.id
     LEFT JOIN assets a ON a.id=d.evidence_asset_id
     WHERE e.actor_id<>o.user_id OR d.exception_id IS NOT NULL
-    ORDER BY CASE WHEN e.status='REVIEW' THEN 0 WHEN e.status='OPEN' THEN 1 ELSE 2 END,e.created_at DESC`);
+    ORDER BY CASE WHEN f.block_at<=UTC_TIMESTAMP(3) THEN 0 WHEN f.due_at<=UTC_TIMESTAMP(3) OR (f.due_at IS NOT NULL AND f.help_at IS NOT NULL) THEN 1 ELSE 2 END,
+    CASE WHEN e.status='REVIEW' THEN 0 WHEN e.status='OPEN' THEN 1 ELSE 2 END,e.created_at DESC`);
 }
 
 export async function canReadPaymentEvidence(userId: string, assetId: string) {
@@ -114,6 +131,7 @@ export async function submitPaymentRequest(
       [requestId, o.id, b.phone],
       db,
     );
+    await startFollowup(db, requestId, o.chef_id, false);
     await notify(
       db,
       o.chef_user_id,
@@ -173,6 +191,12 @@ export async function submitPaymentResolution(
     if (!r) throw new AppError("Không tìm thấy yêu cầu của khách.", 404);
     if (r.status !== "OPEN")
       throw new AppError("Yêu cầu đã được gửi duyệt hoặc đã xử lý.", 409);
+    const followup = await followupForUpdate(db, b.requestId);
+    if (followup?.mandatory && b.resolution !== "REFUNDED")
+      throw new AppError(
+        "Đơn đã hủy và đã nhận tiền. Cần gửi bằng chứng hoàn tiền.",
+        409,
+      );
     const asset = (
       await rows<{ user_id: string; kind: string }>(
         "SELECT user_id,kind FROM assets WHERE id=?",
@@ -193,6 +217,7 @@ export async function submitPaymentResolution(
       [b.requestId],
       db,
     );
+    await changeFollowup(db, b.requestId, "REVIEW");
     await notify(
       db,
       o.user_id,
@@ -272,6 +297,14 @@ export async function reviewPaymentException(
       if (!b.action)
         throw new AppError("Chọn duyệt hoặc yêu cầu bếp bổ sung bằng chứng.");
       status = b.action === "APPROVE" ? d.resolution_type : "OPEN";
+      const followup = await followupForUpdate(db, requestId);
+      if (followup?.mandatory && status === "RESOLVED")
+        throw new AppError(
+          "Cần yêu cầu bếp bổ sung bằng chứng hoàn tiền.",
+          409,
+        );
+      await changeFollowup(db, requestId, status);
+      if (followup?.mandatory) await catalogChanged(db);
       await exec(
         "UPDATE payment_request_details SET review_note=?,reviewed_at=?,reviewed_by=? WHERE exception_id=?",
         [b.note, sqlDate(), user.id, requestId],
@@ -289,8 +322,10 @@ export async function reviewPaymentException(
     );
     if (status === "REFUNDED")
       await exec(
-        'UPDATE orders SET payment_status="REFUNDED_MANUAL" WHERE id=? AND payment_status="REFUND_PENDING"',
-        [o.id],
+        `UPDATE orders SET payment_status="REFUNDED_MANUAL" WHERE id=? AND payment_status="REFUND_PENDING"
+         AND NOT EXISTS (SELECT 1 FROM payment_request_details d JOIN refund_followups f ON f.exception_id=d.exception_id
+           WHERE d.order_id=? AND f.mandatory AND f.due_at IS NOT NULL)`,
+        [o.id, o.id],
         db,
       );
     for (const userId of new Set([o.user_id, o.chef_user_id]))

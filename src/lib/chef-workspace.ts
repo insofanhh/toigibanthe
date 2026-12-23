@@ -109,7 +109,7 @@ export async function chefWorkOrders(user: Actor, params: URLSearchParams) {
         [user.id, now],
       ),
       rows<any>(
-        `SELECT o.id,o.code,e.status,e.kind FROM payment_request_details pr JOIN payment_exceptions e ON e.id=pr.exception_id JOIN orders o ON o.id=pr.order_id WHERE o.chef_id=? AND e.status IN ('OPEN','REVIEW') ORDER BY e.created_at,o.id`,
+        `SELECT o.id,o.code,e.status,e.kind,f.block_at<=UTC_TIMESTAMP(3) held,f.due_at,f.mandatory FROM payment_request_details pr JOIN payment_exceptions e ON e.id=pr.exception_id JOIN orders o ON o.id=pr.order_id LEFT JOIN refund_followups f ON f.exception_id=e.id WHERE o.chef_id=? AND e.status IN ('OPEN','REVIEW') ORDER BY held DESC,f.due_at,o.id`,
         [chef.id],
       ),
       rows<any>(

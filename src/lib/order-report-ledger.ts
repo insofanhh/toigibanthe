@@ -57,11 +57,12 @@ export function orderLedger(f: OrderReportFilter, id?: string) {
  item_totals AS (SELECT i.order_id,SUM(CAST(i.unit_price AS DECIMAL(20,0))*i.quantity) item_gross,SUM(i.quantity) item_quantity,COUNT(DISTINCT i.product_id) dish_count,MAX(NULLIF(i.image_url,'')) dish_image,GROUP_CONCAT(DISTINCT i.name ORDER BY i.name SEPARATOR ', ') dish_names FROM order_items i JOIN scoped_orders o ON o.id=i.order_id GROUP BY i.order_id),
  manual_proofs AS (SELECT entity_id order_id,MIN(created_at) manual_at FROM audit_logs WHERE action='order.payment.manual' GROUP BY entity_id),
  request_rows AS (
- SELECT e.*,COALESCE(CASE WHEN e.status='OPEN' THEN d.reviewed_at WHEN e.status='REVIEW' THEN d.submitted_at END,e.created_at) waiting_at
- FROM payment_exceptions e JOIN scoped_orders o ON o.id=e.order_id LEFT JOIN payment_request_details d ON d.exception_id=e.id WHERE e.actor_id<>o.user_id OR d.exception_id IS NOT NULL
+ SELECT e.*,rf.due_at,COALESCE(CASE WHEN e.status='OPEN' THEN d.reviewed_at WHEN e.status='REVIEW' THEN d.submitted_at END,e.created_at) waiting_at
+ FROM payment_exceptions e LEFT JOIN refund_followups rf ON rf.exception_id=e.id JOIN scoped_orders o ON o.id=e.order_id LEFT JOIN payment_request_details d ON d.exception_id=e.id WHERE e.actor_id<>o.user_id OR d.exception_id IS NOT NULL
 ), request_totals AS (
  SELECT order_id,COUNT(*) request_count,SUM(status='OPEN') refund_open,SUM(status='REVIEW') refund_review,
  SUM(status IN ('OPEN','REVIEW')) open_requests,MIN(CASE WHEN status IN ('OPEN','REVIEW') THEN waiting_at END) oldest_request_at,
+ MIN(due_at) first_due_at,MIN(CASE WHEN status IN ('OPEN','REVIEW') AND due_at IS NULL THEN waiting_at END) untracked_since,
  MIN(CASE WHEN status='OPEN' THEN waiting_at END) oldest_open_at,MIN(CASE WHEN status='REVIEW' THEN waiting_at END) oldest_review_at
  FROM request_rows GROUP BY order_id
 ), receipt_totals AS (
@@ -77,7 +78,7 @@ export function orderLedger(f: OrderReportFilter, id?: string) {
  CASE WHEN o.status='PLACED' THEN o.created_at WHEN o.status='PAID' THEN COALESCE(e.entered_at,o.payment_confirmed_at) ELSE e.entered_at END stage_at,
  CASE WHEN o.status='EXPIRED' THEN 'system' WHEN o.status NOT IN ('CANCELLED','REJECTED') THEN 'unknown' WHEN actor.role='admin' THEN 'admin' WHEN se.actor_id=o.user_id THEN 'customer' WHEN se.actor_id=o.chef_user_id THEN 'chef' ELSE 'unknown' END cancel_actor,
  se.note cancel_note,COALESCE(i.item_gross,0) item_gross,COALESCE(i.item_quantity,0) item_quantity,COALESCE(i.dish_count,0) dish_count,i.dish_image,i.dish_names,
- COALESCE(r.request_count,0) request_count,COALESCE(r.refund_open,0) refund_open,COALESCE(r.refund_review,0) refund_review,COALESCE(r.open_requests,0) open_requests,r.oldest_request_at,r.oldest_open_at,r.oldest_review_at,
+ COALESCE(r.request_count,0) request_count,COALESCE(r.refund_open,0) refund_open,COALESCE(r.refund_review,0) refund_review,COALESCE(r.open_requests,0) open_requests,r.oldest_request_at,r.first_due_at,r.untracked_since,r.oldest_open_at,r.oldest_review_at,
  COALESCE(t.transaction_count,0) transaction_count,COALESCE(t.bank_received,0) bank_received,COALESCE(t.valid_transactions,0) valid_transactions,COALESCE(t.extra_transactions,0) extra_transactions,COALESCE(t.invalid_transactions,0) invalid_transactions
  FROM scoped_orders o LEFT JOIN event_times e ON e.order_id=o.id LEFT JOIN stopped_events se ON se.order_id=o.id AND se.rn=1 LEFT JOIN users actor ON actor.id=se.actor_id LEFT JOIN item_totals i ON i.order_id=o.id LEFT JOIN request_totals r ON r.order_id=o.id LEFT JOIN receipt_totals t ON t.order_id=o.id LEFT JOIN manual_proofs mp ON mp.order_id=o.id
 )`,

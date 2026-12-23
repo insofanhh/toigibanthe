@@ -6,6 +6,7 @@ import {
   withToppings,
 } from "./topping-store";
 import { ensureToppingSchema } from "./topping-schema";
+import { ensureRefundSchema, assertTakingOrders } from "./refund-store";
 import { ensureProductDeletionSchema } from "./product-deletion-schema";
 import { assertProductNotDeleted } from "./product-deletions";
 import { earliestAction, kitchenResponse, orderTiming } from "./order-timing";
@@ -265,6 +266,7 @@ export async function createOrder(user: Actor, input: Checkout) {
   });
   await ensurePreorderSchema();
   await ensureProductDeletionSchema();
+  await ensureRefundSchema();
   await ensureAutomaticDeliverySlots();
   await expireOrders();
   const existing = (
@@ -323,6 +325,7 @@ export async function createOrder(user: Actor, input: Checkout) {
         db,
       );
       const c = chefs[0];
+      await assertTakingOrders(chef.id,db);
       if (c.status !== "approved" || !c.owner_active)
         throw new AppError("Bếp hiện không nhận đơn.");
       if (

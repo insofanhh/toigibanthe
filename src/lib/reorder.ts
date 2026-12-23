@@ -1,3 +1,4 @@
+import { ensureRefundSchema, refundHold } from "./refund-store";
 import { ensureProductDeletionSchema } from "./product-deletion-schema";
 import { ensureAutomaticDeliverySlots } from "./automatic-delivery";
 import { deliverySlotAvailable } from "./preorder-domain";
@@ -82,6 +83,8 @@ export async function getReorderOptions(
     throw new AppError("Chỉ khách đặt đơn được đặt lại món.", 403);
   if (order.status !== "COMPLETED")
     throw new AppError("Chỉ đặt lại món từ đơn đã hoàn thành.", 409);
+  await ensureRefundSchema();
+  const held=await refundHold(order.chef_id);
   const products = await withToppings(
     await rows<Product & { id: string }>(
       `SELECT oi.id,oi.product_id,oi.name,om.meal_id original_meal,p.id current_product_id,(p.active AND NOT EXISTS (SELECT 1 FROM product_deletions pd WHERE pd.product_id=p.id)) product_active,p.price,
@@ -145,6 +148,7 @@ export async function getReorderOptions(
         reason = "Món đã ngừng bán.";
       else if (p.chef_status !== "approved" || !p.owner_active)
         reason = "Bếp hiện không hoạt động.";
+      else if(held) reason="Bếp đang tạm ngừng nhận đơn mới.";
       else if (haversine(location, p) > p.radius_km)
         reason = "Địa chỉ hiện tại nằm ngoài bán kính giao của bếp.";
       else if (!p.account_no || !p.bank_bin || !p.account_name)

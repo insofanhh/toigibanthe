@@ -225,8 +225,8 @@ async function loadFacts(f: ChefFilter, now: Date) {
         `SELECT o.chef_id,SUM(e.status='OPEN') refund_open,SUM(e.status='REVIEW') refund_review,SUM(e.amount) refund_amount,
       MIN(CASE WHEN e.status='OPEN' THEN COALESCE(d.reviewed_at,e.created_at) END) oldest_refund_open_at,
       MIN(CASE WHEN e.status='REVIEW' THEN COALESCE(d.submitted_at,e.created_at) END) oldest_refund_review_at,
-      SUM((CASE WHEN e.status='REVIEW' THEN COALESCE(d.submitted_at,e.created_at) ELSE COALESCE(d.reviewed_at,e.created_at) END)<DATE_SUB(?,INTERVAL ? HOUR)) refund_overdue
-      FROM payment_exceptions e JOIN orders o ON o.id=e.order_id LEFT JOIN payment_request_details d ON d.exception_id=e.id WHERE e.status IN ('OPEN','REVIEW') AND (e.actor_id<>o.user_id OR d.exception_id IS NOT NULL) AND (?='' OR o.meal_id=?) GROUP BY o.chef_id`,
+      SUM(? >= COALESCE(rf.due_at,TIMESTAMPADD(HOUR,?,CASE WHEN e.status='REVIEW' THEN COALESCE(d.submitted_at,e.created_at) ELSE COALESCE(d.reviewed_at,e.created_at) END))) refund_overdue
+      FROM payment_exceptions e LEFT JOIN refund_followups rf ON rf.exception_id=e.id JOIN orders o ON o.id=e.order_id LEFT JOIN payment_request_details d ON d.exception_id=e.id WHERE e.status IN ('OPEN','REVIEW') AND (e.actor_id<>o.user_id OR d.exception_id IS NOT NULL) AND (?='' OR o.meal_id=?) GROUP BY o.chef_id`,
         [sqlDate(now), sla.refundHours, f.meal, f.meal],
       ),
       rows<Record<string, any>>(

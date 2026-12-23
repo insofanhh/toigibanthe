@@ -1,5 +1,6 @@
 import { chefToppings, saveToppings } from "./topping-store";
 import { ensureToppingSchema } from "./topping-schema";
+import { ensureRefundSchema, refundHold } from "./refund-store";
 import { ensureProductDeletionSchema } from "./product-deletion-schema";
 import { assertProductNotDeleted, lockProductChef } from "./product-deletions";
 import { nextServiceDate } from "./preorder-domain";
@@ -88,6 +89,7 @@ export async function chefOverview(user: Actor, date = serviceDate()) {
   await ensureProductDeletionSchema();
   await ensureDeliveryPricingSchema();
   await ensurePreorderSchema();
+  await ensureRefundSchema();
   validateMenuDate(date);
   const c = await ownedChef(user);
   const products = await rows(
@@ -123,6 +125,7 @@ export async function chefOverview(user: Actor, date = serviceDate()) {
   )[0];
   return {
     date,
+    refundHold:await refundHold(String(c.id)),
     chef: { ...c, deliveryPricing: await chefDeliveryPricing(String(c.id)) },
     products,
     session: session
@@ -325,6 +328,8 @@ export async function setKitchen(user: Actor, isOpen: boolean) {
   await ensurePreorderSchema();
   const c = await ownedChef(user);
   if (c.status !== "approved") throw new AppError("Bếp chưa được duyệt.", 403);
+  await ensureRefundSchema();
+  if (isOpen && await refundHold(String(c.id))) throw new AppError("Bếp tạm ngừng nhận đơn mới do quá hạn hoàn tiền.",409);
   if (isOpen && (!c.account_no || !c.bank_bin || !c.account_name))
     throw new AppError("Hãy cấu hình tài khoản ngân hàng trước khi mở bếp.");
   await transaction(async (db) => {

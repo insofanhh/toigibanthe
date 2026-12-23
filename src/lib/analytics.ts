@@ -321,7 +321,7 @@ async function operations(f: AnalyticsFilter) {
       ),
       rows(
         base +
-          ` SELECT e.status,COUNT(*) count,SUM(e.amount) amount,SUM(CASE WHEN (CASE WHEN e.status='REVIEW' THEN COALESCE(d.submitted_at,e.created_at) ELSE COALESCE(d.reviewed_at,e.created_at) END)<DATE_SUB(UTC_TIMESTAMP(3),INTERVAL ? HOUR) THEN 1 ELSE 0 END) overdue FROM payment_exceptions e JOIN all_orders o ON o.id=e.order_id LEFT JOIN payment_request_details d ON d.exception_id=e.id WHERE e.status IN ('OPEN','REVIEW') AND (e.actor_id<>o.user_id OR d.exception_id IS NOT NULL)${s.sql} GROUP BY e.status`,
+          ` SELECT e.status,COUNT(*) count,SUM(e.amount) amount,SUM(CASE WHEN COALESCE(rf.due_at,TIMESTAMPADD(HOUR,?,CASE WHEN e.status='REVIEW' THEN COALESCE(d.submitted_at,e.created_at) ELSE COALESCE(d.reviewed_at,e.created_at) END))<=UTC_TIMESTAMP(3) THEN 1 ELSE 0 END) overdue FROM payment_exceptions e LEFT JOIN refund_followups rf ON rf.exception_id=e.id JOIN all_orders o ON o.id=e.order_id LEFT JOIN payment_request_details d ON d.exception_id=e.id WHERE e.status IN ('OPEN','REVIEW') AND (e.actor_id<>o.user_id OR d.exception_id IS NOT NULL)${s.sql} GROUP BY e.status`,
         [sla.refundHours, ...s.values],
       ),
       rows(

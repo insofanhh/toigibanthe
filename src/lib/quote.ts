@@ -1,3 +1,4 @@
+import { ensureRefundSchema, assertTakingOrders } from "./refund-store";
 import { lineProblem, menuQuantities, type OrderLineInput } from "./toppings";
 import { menuToppings, priceSelection } from "./topping-store";
 import { ensureProductDeletionSchema } from "./product-deletion-schema";
@@ -26,6 +27,7 @@ export async function quoteOrder(
   },
 ) {
   await ensureProductDeletionSchema();
+  await ensureRefundSchema();
   await ensurePreorderSchema();
   await ensureDeliveryPricingSchema();
   await ensureAutomaticDeliverySlots();
@@ -69,6 +71,7 @@ export async function quoteOrder(
       parseUTC(m.cutoff_at).getTime() <= Date.now()
     )
       throw new AppError("Món trong giỏ đã hết suất hoặc ngừng nhận.");
+    if (!chefId) await assertTakingOrders(m.chef_id);
     if (m.stock < portions.get(item.menuId)!)
       throw new AppError(
         m.stock

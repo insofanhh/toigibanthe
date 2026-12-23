@@ -1746,6 +1746,7 @@ try {
     ids.chef,
     ids.otherChef,
   ]);
+  await exec("DELETE FROM refund_followups WHERE chef_id IN (?,?)",[ids.chef,ids.otherChef]);
   for (const id of orders)
     for (const table of [
       "sepay_order_settings",
