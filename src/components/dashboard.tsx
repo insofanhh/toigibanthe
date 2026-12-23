@@ -9,6 +9,7 @@ import {
   draftBands,
 } from "./delivery-pricing-editor";
 import { AppDateInput } from "./app-date-input";
+import { AdminRefundControls } from "./refund-case-actions";
 import { AppSelect } from "./app-select";
 import {
   ChefMealPublication,
@@ -213,7 +214,7 @@ function ChefApplicationForm({
   initial: any;
   onSave: () => Promise<void>;
 }) {
-  const { toast } = useApp();
+  const { toast, user } = useApp();
   const [location, setKitchenLocation] = useState<ResolvedLocation | null>(
     c
       ? {
@@ -239,6 +240,7 @@ function ChefApplicationForm({
     try {
       await post("chef/application", {
         name: f.get("name"),
+        phone: f.get("phone"),
         bio: f.get("bio"),
         ...location,
         area: location.area || f.get("area"),
@@ -267,6 +269,18 @@ function ChefApplicationForm({
             defaultValue={c?.name || ""}
             required
             minLength={2}
+          />
+        </Field>
+        <Field label="Số điện thoại liên hệ bếp">
+          <input
+            name="phone"
+            type="tel"
+            autoComplete="tel"
+            defaultValue={c?.phone || user?.phone || ""}
+            placeholder="Số để khách và Admin liên hệ"
+            required
+            minLength={10}
+            maxLength={20}
           />
         </Field>
         <Field label="Giới thiệu bếp">
@@ -986,6 +1000,7 @@ export function AdminDashboard() {
       [revision],
     ),
     [chefFilter, setChefFilter] = useState(params.get("chef") || ""),
+    [refundFilter, setRefundFilter] = useState("all"),
     [form, setForm] = useState("");
   const [collapsed, setCollapsed] = useState(false);
   const registrations = useRegistrationAlerts(tab === "users");
@@ -1409,6 +1424,20 @@ export function AdminDashboard() {
             )}
             {tab === "payments" && (
               <>
+                <label className="field">
+                  <span>Lọc đối soát</span>
+                  <AppSelect
+                    value={refundFilter}
+                    onChange={(e) => setRefundFilter(e.target.value)}
+                  >
+                    <option value="all">Tất cả</option>
+                    <option value="attention">Cần can thiệp</option>
+                    <option value="late">Quá hạn</option>
+                    <option value="review">Chờ duyệt</option>
+                    <option value="confirmed">Khách đã xác nhận</option>
+                    <option value="paused">Bếp tạm dừng</option>
+                  </AppSelect>
+                </label>
                 {(chefFilter ||
                   params.get("order") ||
                   params.get("request")) && (
@@ -1426,6 +1455,15 @@ export function AdminDashboard() {
                   .filter(
                     (e: any) =>
                       (!chefFilter || e.chef_id === chefFilter) &&
+                      (refundFilter === "all" ||
+                        (refundFilter === "attention" &&
+                          (e.disputed || e.overdue || e.help_at)) ||
+                        (refundFilter === "late" && e.overdue) ||
+                        (refundFilter === "review" && e.status === "REVIEW") ||
+                        (refundFilter === "confirmed" &&
+                          e.receipt_response === "FULL") ||
+                        (refundFilter === "paused" &&
+                          (e.held || e.chef_status === "suspended"))) &&
                       (!params.get("order") ||
                         e.order_id === params.get("order")) &&
                       (!params.get("request") ||
@@ -1461,32 +1499,7 @@ export function AdminDashboard() {
                       {e.customer_request_id && (
                         <>
                           <RefundDeadline role="admin" value={e} />
-                          {e.due_at && (
-                            <div className="refund-contacts">
-                              {e.chef_phone && (
-                                <a
-                                  className="text-button"
-                                  href={
-                                    "tel:" +
-                                    e.chef_phone.replace(/[^+0-9]/g, "")
-                                  }
-                                >
-                                  Gọi bếp
-                                </a>
-                              )}
-                              {e.contact_phone && (
-                                <a
-                                  className="text-button"
-                                  href={
-                                    "tel:" +
-                                    e.contact_phone.replace(/[^+0-9]/g, "")
-                                  }
-                                >
-                                  Gọi khách
-                                </a>
-                              )}
-                            </div>
-                          )}
+                          <AdminRefundControls value={e} onChange={reload} />
                           <PaymentRequestEvidence value={e} />
                           {e.review_note && (
                             <Notice>Hệ thống: {e.review_note}</Notice>
@@ -1539,6 +1552,15 @@ export function AdminDashboard() {
                 {!data.exceptions.some(
                   (e: any) =>
                     (!chefFilter || e.chef_id === chefFilter) &&
+                    (refundFilter === "all" ||
+                      (refundFilter === "attention" &&
+                        (e.disputed || e.overdue || e.help_at)) ||
+                      (refundFilter === "late" && e.overdue) ||
+                      (refundFilter === "review" && e.status === "REVIEW") ||
+                      (refundFilter === "confirmed" &&
+                        e.receipt_response === "FULL") ||
+                      (refundFilter === "paused" &&
+                        (e.held || e.chef_status === "suspended"))) &&
                     (!params.get("order") ||
                       e.order_id === params.get("order")) &&
                     (!params.get("request") || e.id === params.get("request")),

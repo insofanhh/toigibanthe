@@ -7769,3 +7769,24 @@ hr {
   background: #fbe5e4;
   color: #9d3232;
 }
+
+/* Refund tracking and receipt confirmation */
+.refund-button-row,.refund-response {display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:12px 0;}
+.refund-response > p {flex-basis:100%;margin:0;}
+.refund-response .status {white-space:normal;}
+.refund-case-actions,.refund-admin-controls {margin-top:14px;}
+.refund-admin-controls details {margin-top:12px;padding:12px 0;}
+.refund-admin-controls summary {cursor:pointer;font-size:13px;color:var(--muted,#6a7a70);}
+.refund-contacts > div {display:flex;align-items:center;gap:6px;flex-wrap:wrap;}
+.refund-contacts small {flex-basis:100%;color:#6a7a70;}
+.refund-contacts .button {min-height:44px;gap:7px;}
+.refund-count {margin-left:auto;background:#c23535;color:white;border-radius:12px;padding:2px 7px;font-size:11px;}
+.refund-tabs {margin-bottom:16px;overflow-x:auto;white-space:nowrap;}
+.refund-tabs > a {display:inline-flex;align-items:center;gap:6px;min-height:44px;}
+.refund-tabs span {font-size:11px;background:#eaf3ee;padding:1px 6px;border-radius:7px;}
+.refund-list-card {display:block;color:inherit;text-decoration:none;margin:12px 0;}
+.refund-list-card h2 {font-size:16px;margin:0;}
+.refund-timeline article {border-left:2px solid #d9e8de;padding:0 0 16px 14px;margin:12px 0;}
+.refund-timeline small {display:block;color:#6a7a70;margin-top:5px;}
+.customer-refunds .spread {gap:10px;flex-wrap:wrap;}
+@media(max-width:480px){.refund-button-row .button {flex:1 1 130px;min-height:44px;}.refund-contacts {gap:12px;}.refund-list-card .spread strong {font-size:14px;}}

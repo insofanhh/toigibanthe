@@ -27,6 +27,7 @@ const userIds = [admin, otherAdmin, blockedAdmin, applicant, laterApplicant];
 process.env.VAPID_PUBLIC_KEY = "";
 const names = ["Application " + randomUUID(), "Application " + randomUUID()];
 const input = {
+  phone: "0901234567",
   name: names[0],
   bio: "Hồ sơ kiểm thử yêu cầu bếp",
   address: "123 Đường kiểm thử, Quận 3",

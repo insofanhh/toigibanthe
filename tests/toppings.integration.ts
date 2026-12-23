@@ -560,7 +560,7 @@ try {
   );
   await assert.rejects(reviewPaymentException(admin, String(req.id), approve));
   await exec(
-    "UPDATE refund_followups SET remind_at=UTC_TIMESTAMP(3) WHERE exception_id=?",
+    "UPDATE refund_followups SET remind_at=DATE_SUB(UTC_TIMESTAMP(3),INTERVAL 1 SECOND) WHERE exception_id=?",
     [req.id],
   );
   await Promise.all([processRefundReminders(), processRefundReminders()]);
@@ -568,7 +568,7 @@ try {
   // A valid submission before deadline must not penalize the chef for admin delay.
   await submitPaymentResolution(owner, cancel.id, proof);
   await exec(
-    "UPDATE refund_followups SET due_at=UTC_TIMESTAMP(3) WHERE exception_id=?",
+    "UPDATE refund_followups SET due_at=DATE_SUB(UTC_TIMESTAMP(3),INTERVAL 1 SECOND) WHERE exception_id=?",
     [req.id],
   );
   await processRefundReminders();
@@ -656,7 +656,7 @@ try {
     phone: buyer.phone,
   });
   await exec(
-    "UPDATE refund_followups SET due_at=UTC_TIMESTAMP(3) WHERE mandatory=0",
+    "UPDATE refund_followups SET due_at=DATE_SUB(UTC_TIMESTAMP(3),INTERVAL 1 SECOND) WHERE mandatory=0",
   );
   await processRefundReminders();
   assert.equal(

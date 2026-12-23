@@ -1,3 +1,4 @@
+import { processRefundContactReminders } from "../../src/lib/refund-cases";
 import { ensureNotificationSchema } from "../../src/lib/notification-schema";
 import { processPreorderReminders } from "../../src/lib/preorders";
 import { createServer } from "node:http";
@@ -162,6 +163,7 @@ const jobs = setInterval(async () => {
     await processPreorderReminders();
     if (Date.now() >= nextKitchenCheck) {
       nextKitchenCheck = Date.now() + 30_000;
+      await processRefundContactReminders().catch(()=>console.error("Refund contact reminders failed"));
       await processRefundReminders().catch(() =>
         console.error("Refund reminders failed"),
       );

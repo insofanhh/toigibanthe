@@ -1,3 +1,4 @@
+import { ensureRefundCaseSchema } from "./refund-case-schema";
 import { ensureRefundSchema, startFollowup } from "./refund-store";
 import { randomUUID } from "node:crypto";
 import { exec, rows, sqlDate, type DB } from "./db";
@@ -21,6 +22,7 @@ export async function ensurePaymentRequestSchema(includeBackfill = true) {
     });
   await ready;
   await ensureRefundSchema();
+  await ensureRefundCaseSchema();
   if (includeBackfill) {
     if (!backfilled)
       backfilled = backfillPaymentRequests().catch((e) => {

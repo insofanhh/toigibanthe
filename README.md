@@ -216,3 +216,14 @@ Chưa triển khai OTP, reset mật khẩu email, GPS người giao, quyết to�
 
 
 Đặt trước chỉ cho ngày mai, gộp món theo bữa và chọn khung giao: xem [docs/preorders.md](docs/preorders.md). Migration bổ sung `017_preorders.sql`; không cần biến môi trường mới.
+
+
+## Đối soát và xác nhận tiền hoàn
+
+Khách theo dõi yêu cầu tại `/me/refunds`, xác nhận nhận đủ tiền, báo nhận thiếu hoặc yêu cầu kiểm tra lại. Phản hồi của khách được lưu riêng với chứng từ và quyết định của Admin. Admin thấy số liên hệ hai bên, ghi cuộc gọi và giờ hẹn, gửi cảnh báo, kết luận tranh chấp và tạm dừng bếp. Hẹn liên hệ không thay đổi hạn hoàn tiền. Mở lại bếp cần kiểm tra cả hạn chế tự động và các tranh chấp còn mở.
+
+Đăng ký bếp mới bắt buộc số điện thoại hợp lệ. Số này được lưu trong hồ sơ cá nhân đang dùng làm nguồn liên hệ của bếp. Bếp cũ thiếu số vẫn giữ trạng thái hiện tại và có thể cập nhật trong Cài đặt cá nhân.
+
+Migration `database/023_refund_receipts.sql` bổ sung ba bảng, không đánh dấu khách cũ đã nhận tiền. Áp dụng schema trước khi phát hành. Các kiểm tra tranh chấp nằm ở máy chủ và vẫn có hiệu lực khi tạm ẩn tính năng bằng `REFUND_TRACKING_ENABLED=false`. Giá trị mặc định là bật. Không thay đổi các hạn chế hoàn tiền đang có bằng biến này.
+
+Chạy `npm run test:refunds` trên MySQL thử nghiệm ở localhost với tài khoản có quyền tạo và xóa database thử. Bộ kiểm thử tự tạo database tên ngẫu nhiên rồi xóa sau khi xong. Có thể đặt `TEST_MYSQL_PORT` để dùng cổng thử riêng. Chạy `npm run test:refunds:browser` khi có web và worker realtime cùng trỏ tới database thử, đặt `TEST_BASE_URL` và `PLAYWRIGHT_MODULE` theo môi trường. Bộ kiểm thử trình duyệt chỉ chấp nhận địa chỉ localhost, tạo tài khoản và giao dịch giả lập rồi dọn dữ liệu của chính nó. Không chạy các bài này trên production.

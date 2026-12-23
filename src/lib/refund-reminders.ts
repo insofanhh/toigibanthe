@@ -19,6 +19,7 @@ type Pending = {
   remind: number;
   escalated_at: string | null;
   help_at: string | null;
+  receipt_response: string | null;
 };
 
 async function lockRequest(db: DB, orderId: string, now: Date) {
@@ -26,9 +27,9 @@ async function lockRequest(db: DB, orderId: string, now: Date) {
   await rows("SELECT id FROM orders WHERE id=? FOR UPDATE", [orderId], db);
   const [r] = await rows<Pending>(
     `SELECT o.id,o.code,o.user_id,c.user_id chef_user_id,e.status,
-    f.exception_id,f.mandatory,f.escalated_at,f.help_at,f.block_at<=? held,f.due_at<=? late,f.remind_at<=? remind
+    rr.response receipt_response,f.exception_id,f.mandatory,f.escalated_at,f.help_at,f.block_at<=? held,f.due_at<=? late,f.remind_at<=? remind
     FROM orders o JOIN chefs c ON c.id=o.chef_id JOIN payment_request_details d ON d.order_id=o.id
-    JOIN payment_exceptions e ON e.id=d.exception_id JOIN refund_followups f ON f.exception_id=e.id
+    JOIN payment_exceptions e ON e.id=d.exception_id JOIN refund_followups f ON f.exception_id=e.id LEFT JOIN refund_receipts rr ON rr.exception_id=e.id
     WHERE o.id=? AND f.due_at IS NOT NULL AND e.status IN ('OPEN','REVIEW') FOR UPDATE`,
     [sqlDate(now), sqlDate(now), sqlDate(now), orderId],
     db,
@@ -79,9 +80,11 @@ async function sendReminder(db: DB, orderId: string, now: Date) {
       "order",
       r.mandatory ? "Nhắc hoàn tiền" : "Nhắc xử lý đối soát",
       `Đơn #${r.code} đã qua nửa thời hạn xử lý. ` +
-        (r.mandatory
-          ? "Hoàn tiền và gửi bằng chứng đúng hạn để tiếp tục nhận đơn mới."
-          : "Hãy liên hệ khách và gửi bằng chứng."),
+        (r.receipt_response === "FULL"
+          ? "Khách đã nhận đủ. Chỉ cần bổ sung bằng chứng, không chuyển thêm tiền."
+          : r.mandatory
+            ? "Hoàn tiền và gửi bằng chứng đúng hạn để tiếp tục nhận đơn mới."
+            : "Hãy liên hệ khách và gửi bằng chứng."),
       href,
       { scope: "chef", eventType: "REFUND_REMINDER" },
     );
@@ -99,9 +102,11 @@ async function sendReminder(db: DB, orderId: string, now: Date) {
       "order",
       r.held ? "Tạm ngừng nhận đơn mới" : "Đối soát quá hạn",
       `Đơn #${r.code} đã quá hạn. ` +
-        (r.held
-          ? "Gửi bằng chứng hoàn tiền. Bếp được nhận đơn mới khi tất cả khoản quá hạn đã được duyệt."
-          : "Hãy liên hệ khách và gửi bằng chứng."),
+        (r.receipt_response === "FULL"
+          ? "Khách đã nhận đủ. Nộp bằng chứng để Admin duyệt, không chuyển thêm."
+          : r.held
+            ? "Gửi bằng chứng hoàn tiền. Bếp được nhận đơn mới khi tất cả khoản quá hạn đã được duyệt."
+            : "Hãy liên hệ khách và gửi bằng chứng."),
       href,
       { scope: "chef", eventType: "REFUND_OVERDUE" },
     );

@@ -1,3 +1,12 @@
+import { setAdminChefStatus } from "@/lib/admin-chef-status";
+import {
+  customerRefunds,
+  refundReceipt,
+  refundDispute,
+  refundAdminAction,
+  adminRefundHistory,
+  processRefundContactReminders,
+} from "@/lib/refund-cases";
 import {
   publicToppings,
   setMenuTopping,
@@ -491,6 +500,17 @@ async function dispatch(req: Request) {
         .max(180)
         .parse(url.searchParams.get("lng"));
     return goong("geocode", { latlng: `${lat},${lng}` });
+  }
+  if (section === "me" && action === "refunds") {
+    const user = (await actor())!;
+    const requestId = path[2];
+    if (method === "GET")
+      return customerRefunds(user, url.searchParams, requestId);
+    if (method === "POST" && requestId && path[3] === "receipt")
+      return refundReceipt(user, requestId, await req.json());
+    if (method === "POST" && requestId && path[3] === "dispute")
+      return refundDispute(user, requestId, await req.json());
+    throw new AppError("Không tìm thấy chức năng.", 404);
   }
   if (section === "favorites") {
     await ensureProductDeletionSchema();
@@ -1049,106 +1069,9 @@ async function dispatch(req: Request) {
     if (action === "chefs" && id && method === "GET")
       return adminChefDetail(id);
     if (action === "chefs" && method === "POST") {
-      const b = z
-        .object({
-          status: z.enum([
-            "approved",
-            "rejected",
-            "needs_changes",
-            "suspended",
-          ]),
-          reason: z.string().trim().max(1000).default(""),
-        })
-        .parse(await req.json());
-      if (b.status !== "approved" && b.reason.length < 3)
-        throw new AppError("Nhập lý do ít nhất 3 ký tự.");
-      await ensureUserAccountSchema();
-      if (b.status === "approved") await ensureChefApplicationAlertSchema();
-      await transaction(async (db) => {
-        // Serialize with account locking, role changes and soft deletion.
-        await exec(
-          "INSERT IGNORE INTO platform_settings (id,value) VALUES ('account-access-lock',JSON_OBJECT())",
-          [],
-          db,
-        );
-        await rows(
-          "SELECT id FROM platform_settings WHERE id='account-access-lock' FOR UPDATE",
-          [],
-          db,
-        );
-        const [admin] = await rows<{ role: string; active: number }>(
-          "SELECT role,active FROM users WHERE id=? FOR UPDATE",
-          [user.id],
-          db,
-        );
-        if (!admin || admin.role !== "admin" || !admin.active)
-          throw new AppError(
-            "Quyền quản trị của bạn đã thay đổi. Hãy đăng nhập lại.",
-            403,
-          );
-        const c = (
-          await rows<{ id: string; user_id: string; name: string }>(
-            "SELECT id,user_id,name FROM chefs WHERE id=? FOR UPDATE",
-            [id],
-            db,
-          )
-        )[0];
-        if (!c) throw new AppError("Không tìm thấy bếp.", 404);
-        if (b.status === "approved") {
-          const [owner] = await rows<{ active: number }>(
-            "SELECT active FROM users WHERE id=? FOR UPDATE",
-            [c.user_id],
-            db,
-          );
-          const [deleted] = await rows(
-            "SELECT user_id FROM user_account_details WHERE user_id=? AND deleted_at IS NOT NULL",
-            [c.user_id],
-            db,
-          );
-          if (deleted)
-            throw new AppError(
-              "Tài khoản chủ bếp đã bị xóa; không thể duyệt hoặc mở lại bếp.",
-              409,
-            );
-          if (!owner || !owner.active)
-            throw new AppError(
-              "Tài khoản chủ bếp đang bị khóa. Hãy mở khóa tài khoản trong mục Users trước khi duyệt hoặc mở lại bếp.",
-              409,
-            );
-        }
-        await exec(
-          "UPDATE chefs SET status=?,rejection_reason=? WHERE id=?",
-          [b.status, b.reason, id],
-          db,
-        );
-        if (b.status === "approved") {
-          await exec(
-            'UPDATE users SET role="chef" WHERE id=? AND role<>"admin"',
-            [c.user_id],
-            db,
-          );
-          await seeApprovedChefApplications(db, c.id);
-        }
-        if (b.status === "suspended")
-          await exec(
-            "UPDATE kitchen_sessions SET is_open=FALSE WHERE chef_id=?",
-            [id],
-            db,
-          );
-        await notify(
-          db,
-          c.user_id,
-          "system",
-          "Hồ sơ bếp cập nhật",
-          `${c.name}: ${b.status === "approved" ? "Đã được duyệt" : b.reason || "Vui lòng kiểm tra hồ sơ."}`,
-          "/chef",
-          { scope: "customer", eventType: "CHEF_APPLICATION" },
-        );
-        await audit(db, user, "chef.status", id!, b);
-        await analyticsLive(db, id!);
-      });
+      const result = await setAdminChefStatus(user, id || "", await req.json());
       clearChefReports();
-      return { ok: true };
+      return result;
     }
     if (action === "users" && method === "DELETE")
       return adminSoftDeleteAccount(user, id || "", await req.json());
@@ -1397,6 +1320,15 @@ async function dispatch(req: Request) {
       );
       return { ok: true };
     }
+    if (action === "exceptions" && id && method === "GET")
+      return adminRefundHistory(user, id);
+    if (
+      action === "exceptions" &&
+      id &&
+      method === "POST" &&
+      path[3] === "case"
+    )
+      return refundAdminAction(user, id, await req.json());
     if (action === "exceptions" && method === "POST") {
       if (!id) throw new AppError("Thiếu mã yêu cầu.");
       return reviewPaymentException(user, id, await req.json());
@@ -1538,6 +1470,7 @@ async function dispatch(req: Request) {
     const deliveryReminders = await processDeliveryReminders();
     const kitchenReminders = await processKitchenReminders();
     const refundReminders = await processRefundReminders();
+    await processRefundContactReminders();
     await processBroadcasts();
     await processPushQueue();
     await exec("DELETE FROM sessions WHERE expires_at<?", [sqlDate()]);

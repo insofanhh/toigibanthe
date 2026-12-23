@@ -1746,6 +1746,8 @@ try {
     ids.chef,
     ids.otherChef,
   ]);
+  for(const table of ["refund_case_events","refund_case_reviews","refund_receipts"])
+    await exec("DELETE x FROM "+table+" x JOIN payment_exceptions e ON e.id=x.exception_id JOIN orders o ON o.id=e.order_id WHERE o.chef_id IN (?,?)",[ids.chef,ids.otherChef]);
   await exec("DELETE FROM refund_followups WHERE chef_id IN (?,?)",[ids.chef,ids.otherChef]);
   for (const id of orders)
     for (const table of [

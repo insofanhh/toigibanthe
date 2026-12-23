@@ -61,7 +61,9 @@
     "test:loading:browser": "node tests/brand-loading.browser.cjs",
     "test:product-deletion": "tsx --test tests/product-deletion.test.ts",
     "test:product-deletion:integration": "tsx --env-file=.env.local tests/product-deletion.integration.ts",
-    "test:product-deletion:browser": "tsx --env-file=.env.local tests/product-deletion.browser.ts"
+    "test:product-deletion:browser": "tsx --env-file=.env.local tests/product-deletion.browser.ts",
+    "test:refunds": "tsx --env-file=.env.local tests/refund-cases.integration.ts",
+    "test:refunds:browser": "tsx --env-file=.env.local tests/refund-cases.browser.ts"
   },
   "dependencies": {
     "@vercel/blob": "^2.8.0",

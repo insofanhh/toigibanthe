@@ -1,4 +1,5 @@
 "use client";
+import { CustomerRefundActions, ReceiptStatus } from "./refund-case-actions";
 import { AppSelect } from "./app-select";
 import { AnimatedValue } from "./animated-value";
 import { useRef, useState } from "react";
@@ -33,6 +34,14 @@ export type PaymentRequest = {
   submitted_at?: string;
   review_note?: string;
   reviewed_at?: string;
+  code?: string;
+  chef_name?: string;
+  case_version?: number;
+  amount_version?: number;
+  receipt_response?: string;
+  receipt_eligible?: number;
+  disputed?: number;
+  dispute_reason?: string;
 };
 
 export function RefundDeadline({
@@ -76,12 +85,16 @@ export function RefundDeadline({
       )}
       {role === "chef" && !review && !!value.mandatory && !value.held && (
         <span>
-          Hoàn tiền và gửi bằng chứng trước hạn để tiếp tục nhận đơn mới.
+          {value.receipt_response === "FULL"
+            ? "Khách đã nhận đủ. Gửi chứng từ trước hạn, không chuyển thêm tiền."
+            : "Hoàn tiền và gửi bằng chứng trước hạn để tiếp tục nhận đơn mới."}
         </span>
       )}
-      {role === "admin" && !!value.help_at && (
-        <span>Khách báo chưa nhận tiền. Hãy liên hệ trước khi duyệt.</span>
-      )}
+      {role === "admin" &&
+        !!value.help_at &&
+        value.receipt_response !== "FULL" && (
+          <span>Khách báo chưa nhận tiền. Hãy liên hệ trước khi duyệt.</span>
+        )}
       {role === "customer" && !!(value.help_at || value.escalated_at) && (
         <span>Đã báo Admin hỗ trợ. Bạn không cần gửi lại yêu cầu.</span>
       )}
@@ -453,6 +466,20 @@ export function PaymentRequestList({
                 timeZone: "Asia/Ho_Chi_Minh",
               })}
             </time>
+            {isChef ? (
+              <>
+                <ReceiptStatus value={value} />
+                {value.receipt_response === "FULL" &&
+                  value.status === "OPEN" && (
+                    <p className="notice">
+                      Khách đã nhận đủ. Chỉ cần bổ sung chứng từ, không chuyển
+                      thêm tiền.
+                    </p>
+                  )}
+              </>
+            ) : (
+              <CustomerRefundActions value={value} onChange={onChange} />
+            )}
             <PaymentRequestEvidence value={value} />
             {value.review_note && (
               <div className="notice">Hệ thống: {value.review_note}</div>
@@ -495,6 +522,7 @@ export function AdminPaymentRequestReview({
         setBusy(true);
         try {
           await post(`admin/exceptions/${value.id}`, {
+            expectedVersion: Number(value.case_version || 0),
             action: f.get("decision"),
             note: f.get("note"),
           });
@@ -531,6 +559,7 @@ export function AdminPaymentRequestReview({
           value="APPROVE"
           disabled={
             busy ||
+            Boolean(value.disputed) ||
             Boolean(value.mandatory && value.resolution_type !== "REFUNDED")
           }
         >

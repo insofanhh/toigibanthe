@@ -185,6 +185,7 @@ export async function applyChef(user: Actor, input: unknown) {
     )[0];
     if (old && !["rejected", "needs_changes"].includes(String(old.status)))
       throw new AppError("Bạn đã có hồ sơ bếp.");
+    await exec("UPDATE users SET phone=? WHERE id=?",[data.phone,user.id],db);
     const id = old?.id || randomUUID();
     if (old)
       await exec(

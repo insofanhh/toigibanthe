@@ -407,6 +407,7 @@ export function Providers({ children }: { children: ReactNode }) {
                 new CustomEvent("tgbd:admin-chef-applications"),
               );
             if (data.type === "notification-read") scheduleRefresh();
+            if (data.type === "refund-case-changed") scheduleRefresh();
             if (data.type === "notification") {
               if (receivedNotifications.current.has(data.id)) return;
               receivedNotifications.current.add(data.id);

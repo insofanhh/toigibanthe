@@ -1,4 +1,5 @@
 "use client";
+import { CustomerRefunds } from "./customer-refunds";
 import { useCartAvailability } from "./use-cart-availability";
 import { VoucherChoice } from "./voucher-choice";
 import { DeliveryFeeBreakdown } from "./delivery-fee-breakdown";
@@ -660,6 +661,7 @@ export function App({ pathname: path }: { pathname: string }) {
   else if (path === "/notifications") content = <CustomerNotifications />;
   else if (path === "/chef/notifications")
     content = <ScopedNotifications scope="chef" />;
+  else if (path === "/me/refunds" || path.startsWith("/me/refunds/")) content = <CustomerRefunds id={path.split("/")[3]} />;
   else if (path === "/me") content = <CustomerProfile />;
   else if (path === "/me/addresses") content = <Addresses />;
   else if (path === "/me/vouchers") content = <Vouchers />;

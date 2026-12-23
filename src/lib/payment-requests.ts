@@ -1,3 +1,10 @@
+import { REFUND_CASE_JOIN, REFUND_CASE_FIELDS } from "./refund-case-schema";
+import { refundTrackingEnabled } from "./refund-feature";
+import {
+  lockRefundCase,
+  activeRefundActor,
+  recordCaseEvent,
+} from "./refund-cases";
 import {
   startFollowup,
   changeFollowup,
@@ -28,29 +35,30 @@ export async function listPaymentRequests(orderId: string) {
       escalated_at: string | null;
     } & Record<string, unknown>
   >(
-    `SELECT e.id,e.kind,e.amount,e.note,e.status,e.created_at,d.contact_phone,
+    `SELECT o.code,c.name chef_name,e.id,e.kind,e.amount,e.note,e.status,e.created_at,d.contact_phone,
     d.resolution_note,d.evidence_asset_id,d.resolution_type,d.submitted_at,d.review_note,d.reviewed_at,
-    a.original_name evidence_name,${FOLLOWUP_FIELDS}
-    FROM payment_request_details d JOIN payment_exceptions e ON e.id=d.exception_id
+    a.original_name evidence_name,${refundTrackingEnabled() ? 1 : 0} refund_tracking_enabled,${REFUND_CASE_FIELDS},${FOLLOWUP_FIELDS}
+    FROM payment_request_details d JOIN payment_exceptions e ON e.id=d.exception_id JOIN orders o ON o.id=d.order_id JOIN chefs c ON c.id=o.chef_id
     LEFT JOIN refund_followups f ON f.exception_id=e.id
-    LEFT JOIN assets a ON a.id=d.evidence_asset_id WHERE d.order_id=?`,
+    ${REFUND_CASE_JOIN} LEFT JOIN assets a ON a.id=d.evidence_asset_id WHERE d.order_id=?`,
     [orderId],
   );
 }
 
 export async function listAdminPaymentExceptions() {
   await ensurePaymentRequestSchema();
-  return rows(`SELECT e.*,o.code,o.chef_id,c.name chef_name,u.name customer_name,cu.phone chef_phone,${FOLLOWUP_FIELDS},
+  return rows(`SELECT e.*,o.code,o.chef_id,c.name chef_name,u.name customer_name,cu.phone chef_phone,c.status chef_status,${refundTrackingEnabled() ? 1 : 0} refund_tracking_enabled,${REFUND_CASE_FIELDS},${FOLLOWUP_FIELDS},
     d.exception_id customer_request_id,d.contact_phone,d.resolution_note,d.evidence_asset_id,
     d.resolution_type,d.submitted_at,d.review_note,d.reviewed_at,a.original_name evidence_name
     FROM payment_exceptions e JOIN orders o ON o.id=e.order_id
     LEFT JOIN chefs c ON c.id=o.chef_id LEFT JOIN users u ON u.id=o.user_id
-    LEFT JOIN users cu ON cu.id=c.user_id
+    ${REFUND_CASE_JOIN} LEFT JOIN users cu ON cu.id=c.user_id
     LEFT JOIN refund_followups f ON f.exception_id=e.id
     LEFT JOIN payment_request_details d ON d.exception_id=e.id
     LEFT JOIN assets a ON a.id=d.evidence_asset_id
     WHERE e.actor_id<>o.user_id OR d.exception_id IS NOT NULL
-    ORDER BY CASE WHEN f.block_at<=UTC_TIMESTAMP(3) THEN 0 WHEN f.due_at<=UTC_TIMESTAMP(3) OR (f.due_at IS NOT NULL AND f.help_at IS NOT NULL) THEN 1 ELSE 2 END,
+    ORDER BY CASE WHEN cr.disputed THEN 0 WHEN f.block_at<=UTC_TIMESTAMP(3) OR f.due_at<=UTC_TIMESTAMP(3) THEN 1
+      WHEN f.due_at IS NOT NULL AND f.help_at IS NOT NULL THEN 2 WHEN cr.next_contact_at<=UTC_TIMESTAMP(3) THEN 3 ELSE 4 END,
     CASE WHEN e.status='REVIEW' THEN 0 WHEN e.status='OPEN' THEN 1 ELSE 2 END,e.created_at DESC`);
 }
 
@@ -174,7 +182,13 @@ export async function submitPaymentResolution(
     })
     .parse(raw);
   await transaction(async (db) => {
-    const o = await getOrder(orderId, user, db, true);
+    await activeRefundActor(user, db);
+    const { order: o, value: caseValue } = await lockRefundCase(
+      user,
+      b.requestId,
+      db,
+    );
+    if (o.id !== orderId) throw new AppError("Không tìm thấy yêu cầu.", 404);
     if (o.chef_user_id !== user.id)
       throw new AppError(
         "Chỉ bếp của đơn được gửi bằng chứng giải quyết.",
@@ -218,6 +232,21 @@ export async function submitPaymentResolution(
       db,
     );
     await changeFollowup(db, b.requestId, "REVIEW");
+    await recordCaseEvent(db, user, b.requestId, "SUBMIT", {
+      resolution: b.resolution,
+    });
+    if (
+      b.resolution === "REFUNDED" &&
+      ["PARTIAL", "NOT_RECEIVED"].includes(caseValue.receipt_response)
+    )
+      await exec(
+        "UPDATE refund_case_reviews SET disputed=TRUE,dispute_reason=? WHERE exception_id=?",
+        [
+          "Khách báo chưa nhận đủ tiền. Cần đối chiếu chứng từ vừa bổ sung.",
+          b.requestId,
+        ],
+        db,
+      );
     await notify(
       db,
       o.user_id,
@@ -257,6 +286,7 @@ export async function reviewPaymentException(
   await ensurePaymentRequestSchema();
   const b = z
     .object({
+      expectedVersion: z.number().int().min(0).optional(),
       action: z.enum(["APPROVE", "REJECT"]).optional(),
       status: z.enum(["RESOLVED", "REFUNDED"]).optional(),
       note: z.string().trim().min(5).max(500),
@@ -271,7 +301,27 @@ export async function reviewPaymentException(
   )[0];
   if (!initial) throw new AppError("Không tìm thấy yêu cầu.", 404);
   await transaction(async (db) => {
-    const o = await getOrder(initial.order_id, user, db, true);
+    await activeRefundActor(user, db, "admin");
+    const hasDetails = (
+      await rows(
+        "SELECT exception_id FROM payment_request_details WHERE exception_id=?",
+        [requestId],
+        db,
+      )
+    ).length;
+    const current = hasDetails
+      ? await lockRefundCase(user, requestId, db)
+      : null;
+    const o =
+      current?.order || (await getOrder(initial.order_id, user, db, true));
+    if (
+      current &&
+      b.expectedVersion !== undefined &&
+      Number(current.value.case_version) !== b.expectedVersion
+    )
+      throw new AppError("Hồ sơ vừa thay đổi. Vui lòng tải lại.", 409);
+    if (current?.value.disputed && b.action === "APPROVE")
+      throw new AppError("Cần kết luận tranh chấp trước khi duyệt.", 409);
     const e = (
       await rows<{ status: string }>(
         "SELECT status FROM payment_exceptions WHERE id=? FOR UPDATE",
@@ -338,6 +388,11 @@ export async function reviewPaymentException(
         `/orders/${o.id}`,
         { eventType: "REFUND_UPDATE" },
       );
+    if (current)
+      await recordCaseEvent(db, user, requestId, "REVIEW", {
+        action: b.action,
+        status,
+      });
     await log(db, user, "payment.exception.review", requestId, {
       ...b,
       status,

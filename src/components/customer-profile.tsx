@@ -12,6 +12,7 @@ import {
 import { useApp } from "./providers";
 import { PageTitle, NeedLogin } from "./app";
 import { Link } from "./page-motion";
+import { RefundProfileLink } from "./customer-refunds";
 import { UserAvatar } from "./user-avatar";
 export function CustomerProfile() {
   const { user, chef, logout, toast, inboxCounts } = useApp();
@@ -34,6 +35,7 @@ export function CustomerProfile() {
         </Link>
       </div>
       <div className="profile-menu panel">
+        <RefundProfileLink />
         {(
           [
             ["/me/addresses", "Địa chỉ giao hàng", MapPin],

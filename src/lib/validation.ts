@@ -1,3 +1,4 @@
+import { contactPhoneSchema } from "./contact-phone";
 import { lineProblem, normalizedName } from "./toppings";
 import { z } from "zod";
 import { deliveryBandsSchema } from "./delivery-pricing";
@@ -66,6 +67,7 @@ export const checkoutSchema = point.extend({
     .optional(),
 });
 export const chefSchema = point.extend({
+  phone:contactPhoneSchema,
   name: z.string().trim().min(2).max(100),
   bio: z.string().trim().min(10).max(1000),
   address: z.string().trim().min(10).max(500),
